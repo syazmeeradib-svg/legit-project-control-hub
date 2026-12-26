@@ -10,6 +10,9 @@
   "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "8dc6ac63e95c4449a56c92934310b4c2", "localConnectionString": "postgres://unused:unused@localhost:5432/unused" }],
   // Run next to the database: Supabase id-cos is in Singapore, and one page makes several queries.
   "placement": { "region": "aws:ap-southeast-1" },
-  // Trial on the Free plan (10 ms of CPU per request). Before staff use it: move to Workers Paid and add "limits": { "cpu_ms": 1000 }.
+  // Trial on the Free plan. Measured 26 Dec 2026: a page uses about 90 ms of CPU and a sign-in about 140 ms; the plan allows 10 ms,
+  // so Cloudflare may start refusing requests (error 1102). Before staff use it: Workers Paid, and add "limits": { "cpu_ms": 1000 }.
+  "workers_dev": true,
+  "preview_urls": false, // old versions would keep their own address on the live database
   "observability": { "enabled": true }
 }
