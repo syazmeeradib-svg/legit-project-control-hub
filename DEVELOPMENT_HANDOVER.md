@@ -1,15 +1,10 @@
 # Development handover
 
-Work done on 26 and 27 December 2026, on branch `develop`. `main` is the released version and deploys by itself when pushed.
+Work done on 26 and 27 December 2026. `main` is the released version and deploys by itself when pushed.
 This file is public. Details of the live database and security notes are in `docs/internal/`, which stays out of Git.
 
 ## Status
-
-| Area | State |
-|---|---|
-| Released (`main`) | Projects, programme, work items, client payments, reports, TV, accounts, PWA |
-| Ready on `develop`, not released | Budgets, purchase orders, deliveries, margin, plus the fixes listed below |
-| Needs before release | Migrations 0008 to 0011 on the live database, after a backup. The code on `develop` does not run without them |
+Everything below is released on `main` as of 27 December 2026. Migrations 0008 to 0011 are on the live database. After the release the live structure was compared with the tested copy: identical, with every earlier record and total unchanged.
 
 ## How it fits together
 See [Architecture](docs/ARCHITECTURE.md). In short: the browser holds no project data, server actions check sign-in and input, and the database enforces permissions, money rules and history. A new module follows the same path: numbered migration, `lib/*-queries.ts`, `lib/*-actions.ts` on top of `lib/edit.ts`, screens, tests.
@@ -94,7 +89,6 @@ Not tested: a real iPhone, Safari, the office TV, and a dashboard with more than
 No known defect is open from the review.
 
 ## Next, in order
-1. Release: backup, migrations 0008 to 0011, demo cost data, then merge `develop` into `main` as one squashed commit.
-2. Run three real projects through it for two weeks before building more.
-3. Supplier bills, subcontractor claims and retention (roadmap 4.5). Settle the SST and retention rules with an accountant first.
-4. Site photos and daily reports (roadmap 3). This needs file storage.
+1. Run three real projects through it for two weeks before building more.
+2. Supplier bills, subcontractor claims and retention (roadmap 4.5). Settle the SST and retention rules with an accountant first.
+3. Site photos and daily reports (roadmap 3). This needs file storage.
