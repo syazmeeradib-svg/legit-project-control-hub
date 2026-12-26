@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import * as auth from "./auth";
 import { asUser, type Tx } from "./db";
-import { CATEGORIES, CAUSES, CHANGE_STATES, day, isDate, METHODS, money, PRIORITIES, REGIONS, rm, STAGES, STATUSES, when, WORK_CATEGORIES, WORK_STATUS } from "./domain";
+import { CATEGORIES, CAUSES, CHANGE_STATES, day, isDate, METHODS, money, PHASES, PRIORITIES, REGIONS, rm, STAGES, STATUSES, when, WORK_CATEGORIES, WORK_STATUS } from "./domain";
 import { passwordProblem } from "./password";
 import { editor, explain, isUuid, log, newId, NOTES, onProject, orNull, SHORT, stale, text, tooLong } from "./edit";
 import { version } from "./queries";
@@ -46,7 +46,7 @@ function readProject(f: FormData) {
   const fields: Record<string, string> = {};
   const v = {
     name: text(f, "name"), location: text(f, "location"), region: text(f, "region"), category: text(f, "category"), type: text(f, "propertyType"),
-    status: text(f, "status") || "active", stage: text(f, "stage") || "planning", manager: text(f, "manager"),
+    status: text(f, "status") || "active", stage: text(f, "stage") || "planning", manager: text(f, "manager"), sales: text(f, "sales"),
     start: text(f, "start"), target: text(f, "target"), value: text(f, "value"), scope: text(f, "scope"),
     drawings: text(f, "drawings"), cause: text(f, "cause"), holdNote: text(f, "holdNote"),
   };
@@ -68,6 +68,7 @@ function readProject(f: FormData) {
   if (v.drawings && !/^https:\/\/\S+$/i.test(v.drawings)) fields.drawings = "Paste the full link, starting with https://";
   if (v.status === "on_hold" && !oneOf(CAUSES, v.cause)) fields.cause = "Say what the project is waiting for.";
   if (v.manager && !isUuid(v.manager)) fields.manager = "Choose a project manager.";
+  if (v.sales && !isUuid(v.sales)) fields.sales = "Choose a person.";
   return { v, value, fields };
 }
 
@@ -95,8 +96,8 @@ export async function createProject(_: FormState, f: FormData): Promise<FormStat
         const [c] = await sql`insert into clients (client_code, name, phone, created_by, is_demo) values (app.next_code('CL'), ${clientName}, ${orNull(text(f, "clientPhone"))}, ${user.id}, ${demo}) returning id`;
         client = c.id;
       }
-      const [p] = await sql`insert into projects (id, drawings_url, project_code, client_id, name, site_location, region, category, property_type, status, stage, project_manager_id, kickoff_date, target_date, contract_value, scope_summary, created_by, is_demo)
-        values (${id}, ${orNull(v.drawings)}, ${demo ? sql`app.next_code('DEMO')` : sql`app.next_project_code()`}, ${client}, ${v.name}, ${v.location}, ${v.region}, ${v.category}, ${orNull(v.type)}, 'active', ${v.stage}, ${orNull(v.manager)}, ${orNull(v.start)}, ${v.target}, ${value}, ${orNull(v.scope)}, ${user.id}, ${demo})
+      const [p] = await sql`insert into projects (id, drawings_url, project_code, client_id, name, site_location, region, category, property_type, status, stage, project_manager_id, client_contact_id, kickoff_date, target_date, contract_value, scope_summary, created_by, is_demo)
+        values (${id}, ${orNull(v.drawings)}, ${demo ? sql`app.next_code('DEMO')` : sql`app.next_project_code()`}, ${client}, ${v.name}, ${v.location}, ${v.region}, ${v.category}, ${orNull(v.type)}, 'active', ${v.stage}, ${orNull(v.manager)}, ${orNull(v.sales)}, ${orNull(v.start)}, ${v.target}, ${value}, ${orNull(v.scope)}, ${user.id}, ${demo})
         returning id, project_code`;
       if (v.manager) await sql`insert into project_members (project_id, employee_id, responsibility, added_by) values (${p.id}, ${v.manager}, 'Project manager', ${user.id})`;
       if (f.get("programme")) for (const [i, [title, weight]] of PROGRAMME.entries())
@@ -135,7 +136,7 @@ export async function updateProject(code: string, _: FormState, f: FormData): Pr
         await sql`select set_config('app.delay_cause', ${why}, true), set_config('app.delay_note', ${note}, true)`;
       }
       await sql`update projects set name = ${v.name}, site_location = ${v.location}, region = ${v.region}, category = ${v.category}, property_type = ${orNull(v.type)}, status = ${v.status}, stage = ${v.stage},
-        project_manager_id = ${orNull(v.manager)}, kickoff_date = ${orNull(v.start)}, target_date = ${v.target}, contract_value = ${value}, scope_summary = ${orNull(v.scope)}, drawings_url = ${orNull(v.drawings)},
+        project_manager_id = ${orNull(v.manager)}, client_contact_id = ${orNull(v.sales)}, kickoff_date = ${orNull(v.start)}, target_date = ${v.target}, contract_value = ${value}, scope_summary = ${orNull(v.scope)}, drawings_url = ${orNull(v.drawings)},
         hold_cause = ${v.status === "on_hold" ? v.cause : null}, hold_note = ${v.status === "on_hold" ? orNull(v.holdNote) : null},
         completed_on = ${v.status === "completed" ? sql`coalesce(completed_on, app.today())` : null} where id = ${p.id}`;
       // The last milestone is the handover. While dates are still open to change it follows the target; a locked date only moves on its own, with a reason.
@@ -262,20 +263,21 @@ export async function setMilestoneDue(code: string, milestoneId: string, due: st
 /** Adds or edits a programme milestone (weight) or a payment stage (amount). */
 export async function saveMilestone(code: string, kind: "programme" | "payment", milestoneId: string | null, _: FormState, f: FormData): Promise<FormState> {
   const title = text(f, "title"), due = text(f, "due"), cause = text(f, "cause"), fields: Record<string, string> = {};
-  const isPay = kind === "payment", amount = isPay ? money(text(f, "amount")) : null, weight = Number(text(f, "weight"));
+  const isPay = kind === "payment", amount = isPay ? money(text(f, "amount")) : null, weight = Number(text(f, "weight")), phase = text(f, "phase");
   const long = tooLong(title, 160);
   if (long) fields.title = long;
   if (title.length < 2) fields.title = "Enter a name.";
   if (due && !isDate(due)) fields.due = "Enter a valid date.";
   if (isPay && (!amount || Number(amount) <= 0)) fields.amount = "Enter an amount above zero.";
   if (!isPay && (!Number.isInteger(weight) || weight < 1 || weight > 100)) fields.weight = "Enter a whole number from 1 to 100.";
+  if (!isPay && phase && !oneOf(PHASES, phase)) fields.phase = "Choose a department.";
   if (Object.keys(fields).length) return { fields };
   return onProject(code, async (sql, id, me) => {
     const [p] = await sql`select programme_locked_at is not null as locked from projects where id = ${id}`;
     if (!isPay && p.locked && !due) return { fields: { due: "The programme is locked, so this needs a date." } };
     if (!milestoneId) {
-      const [m] = await sql`insert into project_milestones (id, project_id, kind, title, sort, weight, due_date, amount_due, amount_received, created_by)
-        values (${newId(f)}, ${id}, ${kind}, ${title}, (select coalesce(max(sort), -1) + 1 from project_milestones where project_id = ${id} and kind = ${kind} and change_id is null), ${isPay ? 0 : weight}, ${orNull(due)}, ${amount}, ${isPay ? 0 : null}, ${me})
+      const [m] = await sql`insert into project_milestones (id, project_id, kind, phase, title, sort, weight, due_date, amount_due, amount_received, created_by)
+        values (${newId(f)}, ${id}, ${kind}, ${isPay ? null : orNull(phase)}, ${title}, (select coalesce(max(sort), -1) + 1 from project_milestones where project_id = ${id} and kind = ${kind} and change_id is null), ${isPay ? 0 : weight}, ${orNull(due)}, ${amount}, ${isPay ? 0 : null}, ${me})
         on conflict (id) do nothing returning id`;
       if (m) await log(sql, id, me, isPay ? "payment.stage_added" : "milestone.added", `added ${isPay ? "payment stage" : "milestone"} ${title}`);
       return { ok: "Added." };
@@ -291,7 +293,7 @@ export async function saveMilestone(code: string, kind: "programme" | "payment",
       if (!oneOf(CAUSES, cause)) return { fields: { cause: "Say why the date moved." } };
       await sql`select set_config('app.delay_cause', ${cause}, true), set_config('app.delay_note', ${text(f, "note").slice(0, 500)}, true)`;
     }
-    await sql`update project_milestones set title = ${title}, due_date = ${orNull(due)}, ${isPay ? sql`amount_due = ${amount}` : sql`weight = ${weight}`} where id = ${milestoneId}`;
+    await sql`update project_milestones set title = ${title}, due_date = ${orNull(due)}, ${isPay ? sql`amount_due = ${amount}` : sql`weight = ${weight}, phase = ${phase ? phase : sql`phase`}`} where id = ${milestoneId}`;
     await log(sql, id, me, moved ? "milestone.rescheduled" : "milestone.updated", moved && p.locked ? `moved ${title} from ${day(m.due)} to ${day(due)}: ${CAUSES[cause as keyof typeof CAUSES].toLowerCase()}` : moved ? `set ${title} due ${day(due)}` : `edited ${isPay ? "payment stage" : "milestone"} ${title}`);
     return { ok: "Saved." };
   }, { money: isPay, form: f });
@@ -425,4 +427,60 @@ export async function resetPassword(id: string): Promise<FormState> {
     await auth.setInitialPassword(user.id, id, password);
     return { ok: `New one-time password for ${p.name}: ${password}. Share it privately; it is shown once.` };
   } catch (e) { return explain(e); }
+}
+
+export async function saveProfile(_: FormState, f: FormData): Promise<FormState> {
+  const name = text(f, "name"), phone = text(f, "phone"), pic = text(f, "pic"), fields: Record<string, string> = {};
+  if (name.length < 2 || name.length > 120) fields.name = "Enter your name, up to 120 characters.";
+  if (phone && !/^[+\d][\d\s-]{6,24}$/.test(phone)) fields.phone = "Enter a phone number such as 012-345 6789.";
+  if (pic && !/^b(0[1-9]|1[0-6])$/.test(pic)) return { error: "Choose a picture from the list." };
+  if (Object.keys(fields).length) return { fields };
+  try { const user = await auth.requireUser(); await asUser(user.id, (sql) => sql`select app.save_my_profile(${name}, ${orNull(phone)}, ${orNull(pic)})`); } catch (e) { return explain(e); }
+  revalidatePath("/", "layout");
+  return { ok: "Profile saved." };
+}
+
+export async function saveCompany(_: FormState, f: FormData): Promise<FormState> {
+  const v = Object.fromEntries(["name", "product", "legalName", "registrationNo", "phone", "email", "address", "prefix"].map((k) => [k, text(f, k)])), fields: Record<string, string> = {};
+  if (v.name.length < 2) fields.name = "Enter the company name.";
+  if (v.product.length < 2) fields.product = "Enter a name for the system.";
+  for (const [k, max] of [["name", 60], ["product", 60], ["legalName", 160], ["registrationNo", 60], ["phone", 60], ["email", 160], ["address", 400]] as const) { const m = tooLong(v[k], max); if (m) fields[k] = m; }
+  if (!/^[A-Z]{2,8}$/.test(v.prefix) || v.prefix === "DEMO") fields.prefix = "Use 2 to 8 capital letters. DEMO is reserved.";
+  if (Object.keys(fields).length) return { fields };
+  try {
+    const user = await auth.requireUser();
+    const r = await asUser(user.id, async (sql): Promise<FormState> => {
+      const [c] = await sql`select ${version(sql, "c")} as version from company_profile c for update`;
+      if (!c) return { error: "You do not have permission to do this." }; // locking needs the edit right
+      if (c.version !== text(f, "version")) return stale(sql, "true", user.id);
+      await sql`update company_profile set display_name = ${v.name}, product_name = ${v.product}, legal_name = ${orNull(v.legalName)}, registration_no = ${orNull(v.registrationNo)}, phone = ${orNull(v.phone)}, email = ${orNull(v.email)}, address = ${orNull(v.address)}, project_prefix = ${v.prefix}, updated_by = ${user.id}`;
+      return null;
+    });
+    if (r) return r;
+  } catch (e) { return explain(e); }
+  revalidatePath("/", "layout");
+  return { ok: "Company details saved." };
+}
+
+export async function updatePerson(id: string, _: FormState, f: FormData): Promise<FormState> {
+  const name = text(f, "name"), title = text(f, "title"), role = text(f, "role"), department = text(f, "department"), capacity = Number(text(f, "capacity") || 5), fields: Record<string, string> = {};
+  if (name.length < 2 || name.length > 120) fields.name = "Enter the person's name, up to 120 characters.";
+  if (title.length > 80) fields.title = "Use 80 characters or fewer.";
+  if (department && !isUuid(department)) fields.department = "Choose a department.";
+  if (!Number.isInteger(capacity) || capacity < 1 || capacity > 50) fields.capacity = "Enter a whole number from 1 to 50.";
+  if (Object.keys(fields).length) return { fields };
+  try {
+    const user = await auth.requireUser();
+    const r = await asUser(user.id, async (sql): Promise<FormState> => {
+      const [p] = await sql`select e.role_code as role, ${version(sql, "e")} as version from employees e where e.id = ${id} and not e.is_demo for update`;
+      if (!p) return { error: "You do not have permission to do this." };
+      if (p.version !== text(f, "version")) return stale(sql, id, user.id);
+      if (id === user.id && role !== p.role) return { fields: { role: "Ask another admin to change your own role." } };
+      await sql`update employees set full_name = ${name}, job_title = ${orNull(title)}, role_code = ${role}, department_id = ${orNull(department)}, design_capacity = ${capacity} where id = ${id}`;
+      return null;
+    });
+    if (r) return r;
+  } catch (e) { return (e as { code?: string }).code === "42501" ? { error: "Only an admin can change an admin account." } : explain(e); }
+  revalidatePath("/", "layout");
+  return { ok: "Account updated." };
 }

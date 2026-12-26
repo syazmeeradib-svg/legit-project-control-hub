@@ -1,11 +1,9 @@
 import Link from "next/link";
-import { CATEGORIES, CAUSES, day, daysBetween, isDated, type ProjectRow } from "@/lib/domain";
+import { CATEGORIES, CAUSES, day, daysBetween, isDated, pastTarget, type ProjectRow } from "@/lib/domain";
 import { Avatar, Progress, ProjectBadge } from "./ui";
 import { Axo, layersFor } from "./ui/axo";
 
 const left = (n: number) => `${n} day${n === 1 ? "" : "s"} left`;
-/** Nothing is late yet, but a milestone is planned after the day we promised to finish. */
-export const pastTarget = (p: ProjectRow) => p.status === "active" && p.delayDays === 0 && isDated(p) && !!p.target && !!p.lastOpenDue && p.lastOpenDue > p.target;
 export const delayText = (p: ProjectRow, today: string) =>
   p.status === "completed" ? `Completed ${day(p.completedOn, false)}` : p.status !== "active" ? p.holdCause ? `On hold: ${CAUSES[p.holdCause].toLowerCase()}` : "Not running" : p.delayDays > 0 ? `${p.delayDays} day${p.delayDays > 1 ? "s" : ""} behind`
   : !isDated(p) ? "Dates not set" : pastTarget(p) ? "Milestone after target" : p.target ? `On programme, ${left(daysBetween(today, p.target))}` : "On programme";

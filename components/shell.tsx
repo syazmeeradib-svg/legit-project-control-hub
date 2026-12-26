@@ -4,15 +4,16 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { logout, markRead, switchWorkspace } from "@/lib/actions";
 import type { SessionUser } from "@/lib/auth";
-import { initials, when, type NoticeRow } from "@/lib/domain";
+import { initials, when, type Company, type NoticeRow } from "@/lib/domain";
 import { noticeHref } from "./notice-list";
 import { QuickAdd, useQuickAdd } from "./quick-add";
 import { Dialog, Session, ToastProvider } from "./ui/client";
 import { Icon, type IconName } from "./ui/icons";
+import { Person } from "./ui/person";
 
 export const NAV: [href: string, label: string, icon: IconName][] = [
-  ["/", "Dashboard", "home"], ["/my", "My Work", "work"], ["/projects", "Projects", "projects"], ["/design", "Design Management", "design"], ["/site", "Site Management", "site"], ["/procurement", "Procurement", "box"],
-  ["/payments", "Client Payments", "payment"], ["/costs", "Costs", "costs"], ["/documents", "Documents", "docs"], ["/handover", "Handover & Defects", "handover"], ["/reports", "Reports", "reports"], ["/notifications", "Notifications", "bell"], ["/settings", "Settings", "settings"],
+  ["/", "Dashboard", "home"], ["/my", "My Work", "work"], ["/projects", "Projects", "projects"], ["/design", "Design Management", "design"], ["/procurement", "Procurement", "box"], ["/site", "Site Management", "site"],
+  ["/costs", "Costs", "costs"], ["/payments", "Client Payments", "payment"], ["/handover", "Handover & Defects", "handover"], ["/documents", "Documents", "docs"], ["/reports", "Reports", "reports"], ["/notifications", "Notifications", "bell"], ["/settings", "Settings", "settings"],
 ];
 const NAMES: Record<string, string> = { ...Object.fromEntries(NAV.map(([h, l]) => [h.slice(1), l])), new: "New project", edit: "Edit", work: "Work items", suppliers: "Suppliers", "design-system": "Design system" };
 /** Orders have no short code in their address, so the breadcrumb says what the page is. */
@@ -29,9 +30,9 @@ function useDismiss(open: boolean, close: () => void) {
   return ref;
 }
 
-type Props = { user: SessionUser; demo: boolean; notices: NoticeRow[]; children: ReactNode };
-export const Shell = (p: Props) => <Session value={{ workspace: p.demo ? "demo" : "live", canSeeCost: p.user.canSeeCost }}><ToastProvider><QuickAdd canEdit={p.user.canEdit} me={p.user.id}><Frame {...p} /></QuickAdd></ToastProvider></Session>;
-function Frame({ user, demo, notices, children }: Props) {
+type Props = { user: SessionUser; demo: boolean; notices: NoticeRow[]; company: Pick<Company, "name" | "product">; children: ReactNode };
+export const Shell = (p: Props) => <Session value={{ workspace: p.demo ? "demo" : "live", canSeeCost: p.user.canSeeCost, company: p.company.name }}><ToastProvider><QuickAdd canEdit={p.user.canEdit} me={p.user.id}><Frame {...p} /></QuickAdd></ToastProvider></Session>;
+function Frame({ user, demo, notices, company, children }: Props) {
   const path = usePathname(), add = useQuickAdd();
   const [min, setMin] = useState(false), [drawer, setDrawer] = useState(false), [menu, setMenu] = useState<"" | "bell" | "me">(""), [find, setFind] = useState(false);
   const [close] = useState(() => () => setMenu(""));
@@ -52,10 +53,11 @@ function Frame({ user, demo, notices, children }: Props) {
       <a href="#main" className="sr">Skip to content</a>
       {drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
       <aside className={`side dark${drawer ? " open" : ""}`}>
-        <Link href="/" className="brand"><img src="/mark.png" alt="" width={38} height={34} /><span>Legit Interior<small>Project Control Hub</small></span></Link>
+        <Link href="/" className="brand"><img src="/mark.png" alt="" width={38} height={34} /><span><span className="clip" style={{ display: "block" }}>{company.name}</span><small>{company.product}</small></span></Link>
         <nav className="nav" aria-label="Main">
           {NAV.filter(([href]) => href !== "/costs" || user.canSeeCost).map(([href, label, icon]) => <Link key={href} href={href} aria-current={on(href) ? "page" : undefined} title={min ? label : undefined}><Icon n={icon} /><span className="lbl">{label}</span>{href === "/notifications" && count}</Link>)}
         </nav>
+        <div className="roof" aria-hidden="true"><svg viewBox="0 0 248 120" fill="none" stroke="currentColor" strokeWidth="1.2"><path d="M0 104 78 44l78 60M0 112l78-60 78 60M0 120l78-60 78 60" /><path d="M156 104 248 33M156 112l92-71M156 120l92-71" /><path d="M60 120V88h36v32" /></svg></div>
         <footer>
           <button className="sidebtn collapse" aria-expanded={!min} onClick={() => { setMin(!min); localStorage.setItem("side", min ? "" : "min"); }}><span className="flip"><Icon n="collapse" /></span><span className="lbl">{min ? "Expand sidebar" : "Collapse sidebar"}</span></button>
         </footer>
@@ -70,7 +72,7 @@ function Frame({ user, demo, notices, children }: Props) {
           <button className="searchbtn" onClick={() => setFind(true)} aria-label="Search projects and work items"><Icon n="search" s={17} /><span>Search</span><kbd>Ctrl K</kbd></button>
           <div className="row rel" ref={menus}>
             <button className="icon" aria-label={`Notifications, ${unread.length} unread`} aria-expanded={menu === "bell"} onClick={() => setMenu(menu === "bell" ? "" : "bell")}><Icon n="bell" />{count}</button>
-            <button className="avatar" aria-label={`Account: ${user.name}`} aria-expanded={menu === "me"} onClick={() => setMenu(menu === "me" ? "" : "me")}>{initials(user.name)}</button>
+            <button className={`avatar${user.pic ? " pic" : ""}`} aria-label={`Account: ${user.name}`} aria-expanded={menu === "me"} onClick={() => setMenu(menu === "me" ? "" : "me")}>{user.pic ? <Person name={user.name} pic={user.pic} size={42} /> : initials(user.name)}</button>
             {menu === "bell" && <div className="menu">
               <div className="between" style={{ padding: ".2rem .65rem .5rem" }}><h3>Notifications</h3>{unread.length > 0 && <button className="btn ghost sm" onClick={() => markRead(null)}>Mark all read</button>}</div>
               {unread.length === 0 && <p className="cap" style={{ padding: ".65rem" }}>You are up to date.</p>}

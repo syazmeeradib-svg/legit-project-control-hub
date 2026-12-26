@@ -48,7 +48,7 @@ export function Field({ label, name, error, hint, children, as = "input", full, 
 }
 const Pending = createContext(false);
 /** What the page around a form knows about the person: the workspace it was drawn for, and whether costs are open to them. */
-export const Session = createContext<{ workspace?: "live" | "demo"; canSeeCost: boolean }>({ canSeeCost: false });
+export const Session = createContext<{ workspace?: "live" | "demo"; canSeeCost: boolean; company: string }>({ canSeeCost: false, company: "" });
 /** Sends a server action without React's automatic form reset, which would silently undo dropdown choices after an error. */
 export function ActionForm({ action, pending, children, className, version }: { action: (f: FormData) => void; pending: boolean; children: ReactNode; className?: string; version?: string }) {
   // The id makes a repeated save harmless. The version catches a form that is out of date. The workspace is the one the form was opened in, even if another tab switches.

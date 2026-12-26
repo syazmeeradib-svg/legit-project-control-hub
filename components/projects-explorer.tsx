@@ -24,14 +24,14 @@ export function ProjectsExplorer({ projects, today, start = "grid", pinned = fal
   const [f, setF] = useUrlFilters<Filters & { view: string }>({ ...NONE, view: start });
   const shown = useMemo(() => projects.filter((p) => matches(p, f)), [projects, f]);
   const clear = () => setF({ ...NONE, view: f.view });
-  const views: [View, string, "rail" | "grid" | "list"][] = pinned ? [["rail", "Scroll", "rail"], ["grid", "Grid", "grid"], ["table", "Table", "list"]] : [["grid", "Cards", "grid"], ["table", "Table", "list"]];
+  const views: [View, string, "rail" | "grid" | "list"][] = pinned ? [["grid", "Cards", "grid"], ["rail", "Scroll", "rail"], ["table", "Table", "list"]] : [["grid", "Cards", "grid"], ["table", "Table", "list"]];
   const view = views.some(([v]) => v === f.view) ? f.view : start;
   const { box, rail, bar, on } = usePin(pinned && view === "rail" && shown.length > 0, shown.length);
   return (
     <section className={`pin${on ? " on" : ""}`} ref={box} aria-label="Project progress">
       <div className="hold">
         <div className="between wrap">
-          <h2>{pinned ? "Project progress" : `${shown.length} project${shown.length === 1 ? "" : "s"}`}</h2>
+          <h2>{`${shown.length} project${shown.length === 1 ? "" : "s"}`}</h2>
           <div className="seg" role="group" aria-label="View">{views.map(([v, l, i]) => <button key={v} type="button" aria-pressed={view === v} onClick={() => setF({ ...f, view: v })}><Icon n={i} s={16} />{l}</button>)}</div>
         </div>
         <div className="row wrap filters">

@@ -1,24 +1,24 @@
 "use client";
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useContext, useState, useTransition } from "react";
 import type { FormState } from "@/lib/actions";
 import { adjustOrder, cancelOrder, closeOrder, deleteDraft, issueOrder, moveDelivery, receiveGoods, voidDelivery } from "@/lib/cost-actions";
 import { day, PO_KINDS, PO_STATES, poState, qty, rm, sen, type DeliveryRow, type PoLine, type PurchaseRow, type Supplier } from "@/lib/domain";
 import { Workspace } from "./costs-budget";
 import { Badge, Card, Empty, Icon } from "./ui";
-import { ActionForm, Confirm, Dialog, Field, FormNote, safely, useAction, useToast } from "./ui/client";
+import { ActionForm, Confirm, Dialog, Field, FormNote, safely, Session, useAction, useToast } from "./ui/client";
 import { Buttons } from "./work-form";
 
 type Props = { data: { order: PurchaseRow; today: string; lines: PoLine[]; deliveries: DeliveryRow[]; supplier: Pick<Supplier, "name" | "contact" | "phone" | "email" | "terms">; location: string }; see: boolean; buy: boolean; edit: boolean; me: string; workspace: string };
 export function OrderDetail({ data, see, buy, edit, me, workspace }: Props) {
   const { order: o, today, lines, deliveries, supplier: s, location } = data, st = poState(o, today), [label, tone] = PO_STATES[st];
   const [dlg, setDlg] = useState<null | "issue" | "receive" | "cancel" | "close" | "adjust" | "move" | "delete" | { undo: DeliveryRow }>(null), close = () => setDlg(null), undo = dlg && typeof dlg === "object" ? dlg.undo : null;
-  const [msg, setMsg] = useState<FormState>(null), [busy, start] = useTransition(), toast = useToast(), run = (f: () => Promise<FormState>) => start(async () => { const r = await safely(f); setMsg(r?.error ? r : null); if (r?.ok) toast(r.ok); });
+  const { company } = useContext(Session), [msg, setMsg] = useState<FormState>(null), [busy, start] = useTransition(), toast = useToast(), run = (f: () => Promise<FormState>) => start(async () => { const r = await safely(f); setMsg(r?.error ? r : null); if (r?.ok) toast(r.ok); });
   const items = lines.filter((l) => !l.adjustment), total = sen(lines.reduce((a, l) => a + l.total, 0)), committed = sen(lines.reduce((a, l) => a + l.committed, 0)), live = deliveries.some((d) => !d.voidedBy);
   // What a short close would leave out, worked out the same way the database does it.
   const kept = sen(lines.reduce((a, l) => a + (l.adjustment || o.kind !== "supply" ? l.total : sen((l.total * l.accepted) / l.qty)), 0)), open = o.status === "issued", more = open && o.kind === "supply" && st !== "delivered";
   return <div className="stack">
-    <section className="card po"><div className="stack">
+    <section className="card po" data-company={company}><div className="stack">
       <div className="row wrap"><span className="num mute">{o.no ?? "Draft order"}</span><Badge tone={tone}>{label}</Badge><span className="cap">{PO_KINDS[o.kind]}</span>{(o.status === "cancelled" || workspace === "demo") && <b className="onlyprint">{o.status === "cancelled" ? "CANCELLED" : "DEMO, NOT A REAL ORDER"}</b>}</div>
       <div className="between wrap"><h1>{s.name}</h1><div className="row wrap noprint">
         {o.status === "draft" && buy && <><Link className="btn" href={`/procurement/${o.id}/edit`}>Edit</Link><button className="btn pri" disabled={busy} onClick={() => setDlg("issue")}>{o.kind === "direct" ? "Record purchase" : "Issue order"}</button></>}

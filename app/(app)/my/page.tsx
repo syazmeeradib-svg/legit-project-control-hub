@@ -5,5 +5,5 @@ import { getMyWork, getToday } from "@/lib/queries";
 export const metadata = { title: "My work" };
 export default async function My() {
   const user = await requireUser(), [rows, today] = await Promise.all([getMyWork(), getToday()]);
-  return <><PageHead title="My work" /><MyWork rows={rows} today={today} canEdit={user.canEdit} /></>;
+  return <><PageHead title="My work" icon="work" /><MyWork rows={rows} today={today} canEdit={user.canEdit} /></>;
 }

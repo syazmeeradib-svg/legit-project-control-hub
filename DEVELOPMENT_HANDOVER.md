@@ -1,15 +1,24 @@
 # Development handover
 
-Work done on 26 and 27 December 2026. `main` is the released version and deploys by itself when pushed.
+Updated 27 December 2026. `main` is the released version and deploys by itself when pushed. `develop` holds the next release.
 This file is public. Details of the live database and security notes are in `docs/internal/`, which stays out of Git.
 
 ## Status
-Everything below is released on `main` as of 27 December 2026. Migrations 0008 to 0011 are on the live database. After the release the live structure was compared with the tested copy: identical, with every earlier record and total unchanged.
+- **Released on `main`**: costs, procurement and data integrity, migrations 0008 to 0011.
+- **On `develop`, built and tested, not released**: wave 1 of the [product plan](docs/PRODUCT-PLAN.md), migration 0012.
+
+## Wave 1: command centre
+- Dashboard with one row per project: sales, design, procurement, site, overall, client payment, next milestone and health with its reason.
+- Design Management: designer load, eight stages with dates, views by stage, workload and timeline, and a page per project.
+- Settings: my profile with a picture, team editing, account history, company profile. Company name, system name and project ID prefix are data.
+- New theme. The side-scrolling project view moved from the dashboard to Projects.
+
+**To release**: backup, apply 0012, run `db/demo-design.sql` if the demo workspace is in use, deploy, check. 0012 adds only; the previous version of the app was run against it and passed its own browser tests. To go back, deploy the previous version and leave the database as it is.
 
 ## How it fits together
 See [Architecture](docs/ARCHITECTURE.md). In short: the browser holds no project data, server actions check sign-in and input, and the database enforces permissions, money rules and history. A new module follows the same path: numbered migration, `lib/*-queries.ts`, `lib/*-actions.ts` on top of `lib/edit.ts`, screens, tests.
 
-## Completed in this round
+## Completed in the release before
 
 **Costs and procurement (new)**
 - Project budget by trade: typed, or pasted from Excel. It can be locked, and later changes need a reason.
@@ -34,7 +43,7 @@ See [Architecture](docs/ARCHITECTURE.md). In short: the browser holds no project
 **Usability**
 - Typed text is not lost by a stray tap. Every save shows a result, with Undo where that is safe.
 - Add a work item from any page. Site, design, documents and handover pages can be worked in, with filters that survive a reload.
-- Section bar on the project page, deadlines first on the dashboard, larger touch targets.
+- Section bar on the project page, larger touch targets.
 
 ## Files
 The change is about 75 files. The ones to read first:
@@ -59,28 +68,23 @@ The change is about 75 files. The ones to read first:
 | Margin excludes own staff and overheads | Those costs are not in the system, and the screens say so |
 
 ## Test results
-Run on 27 December 2026 on the merged branch:
+Run on 27 December 2026 on `develop`:
 
 | Check | Result |
 |---|---|
-| Database rules | 54 of 54 |
-| Main browser test, with phone, tablet and laptop layouts | 67 of 67 |
-| Costs and purchasing browser test | 26 of 26 |
-| The same 93 browser checks on Cloudflare's local runtime | 93 of 93 |
-| Upgrade of a filled 0007 database to 0011 | Record counts and money totals unchanged |
-| Backup taken before the upgrade, restored elsewhere | Same counts and totals |
+| Database rules | 62 of 62 |
+| Browser: main, costs, and command centre with design | 67, 26 and 17, all passed |
+| The same browser checks on Cloudflare's local runtime | All passed |
+| Upgrade of two filled 0011 databases (73 and 10 projects) to 0012 | Progress, dates, money and history count unchanged |
+| The released version of the app on the upgraded database | 67 of 67 |
 
-An independent review of costs, made without the author's notes, found 11 defects. All are fixed. Among them: a reduction could make a commitment negative, a delivery could be recorded against another order, and an order could be issued at a total changed in another tab. The rules in the database have regression tests.
-
-Names of 100 to 200 characters without a space do not widen any of 12 pages at phone, tablet and laptop size.
-
-Not tested: a real iPhone, Safari, the office TV, and a dashboard with more than nine demo projects on the TV screen.
+Not tested: a real iPhone, Safari and the office TV.
 
 `npm test` runs everything against a local database. `npm run test:cf` repeats the browser part on Cloudflare's runtime.
 
 ## Outstanding
 - Supplier bills, subcontractor claims and retention do not exist yet. "Committed" is the nearest figure.
-- No approval limit on purchase orders.
+- No approval chain on purchase orders. It is wave 2.
 - A reversed client change cannot be brought back. Add a new change request instead.
 - Drawings and photos are links. There is no file storage.
 - Open security and backup tasks are listed in `docs/internal/SECURITY-NOTES.md`, outside Git.
@@ -89,6 +93,6 @@ Not tested: a real iPhone, Safari, the office TV, and a dashboard with more than
 No known defect is open from the review.
 
 ## Next, in order
-1. Run three real projects through it for two weeks before building more.
-2. Supplier bills, subcontractor claims and retention (roadmap 4.5). Settle the SST and retention rules with an accountant first.
-3. Site photos and daily reports (roadmap 3). This needs file storage.
+1. Release wave 1.
+2. Wave 2 of the [product plan](docs/PRODUCT-PLAN.md): material request, quotations, finance review, boss approval, returns.
+3. Wave 3 starts with file storage, because photos, drawings and quotations all need it.

@@ -2,12 +2,13 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { lockProgramme, removeMilestone, setMilestoneDone, setMilestoneDue, type FormState } from "@/lib/actions";
-import { CATEGORIES, CAUSES, CHANGE_STATES, day, daysBetween, isDated, PRIORITIES, rm, when, WORK_CATEGORIES, type ActivityRow, type ProjectCost, type ProjectRow, type PurchaseRow, type Tone, type WorkRow } from "@/lib/domain";
+import { CATEGORIES, CAUSES, CHANGE_STATES, day, daysBetween, health, HEALTH, isDated, pastTarget, PHASES, PRIORITIES, rm, when, WORK_CATEGORIES, type ActivityRow, type ProjectCost, type ProjectRow, type PurchaseRow, type Tone, type WorkRow } from "@/lib/domain";
 import type { AuditRow, Milestone, Move, Receipt } from "@/lib/queries";
 import { OrderTable } from "./costs-orders";
 import { CostCard } from "./costs-summary";
 import { MilestoneForm, PaymentsCard } from "./payments-card";
-import { delayText, pastTarget } from "./project-card";
+import { delayText } from "./project-card";
+import { Meter } from "./ui/charts";
 import { Avatar, Badge, Card, Due, Empty, Icon, Progress, ProjectBadge, WorkBadge } from "./ui";
 import { Axo, layersFor } from "./ui/axo";
 import { SectionBar } from "./section-bar";
@@ -20,7 +21,7 @@ type Props = { data: { project: ProjectRow & { scope: string | null; sqft: numbe
 const SECTIONS: [string, string][] = [["#programme", "Programme"], ["#work", "Work"], ["#payments", "Payments"], ["#activity", "History"]];
 
 export function ProjectDetail({ data, people, canEdit, orders, cost }: Props) {
-  const { project: p, today, milestones, receipts, moves, work, members, activity, audit } = data;
+  const h = health(data.project), { project: p, today, milestones, receipts, moves, work, members, activity, audit } = data;
   const programme = milestones.filter((m) => m.kind === "programme"), payments = milestones.filter((m) => m.kind === "payment");
   const report = useReport(), status = useWorkStatus(), [saving, start] = useTransition(), busy = saving || status.busy, [finished, setFinished] = useState(false);
   const [dlg, setDlg] = useState<null | "work" | "milestone" | "lock" | { item: WorkRow } | { verify: Milestone } | { undo: WorkRow } | { mile: Milestone } | { drop: Milestone } | { reopen: Milestone }>(null);
@@ -35,11 +36,12 @@ export function ProjectDetail({ data, people, canEdit, orders, cost }: Props) {
     <>
       <section className="card phead">
         <div className="stack">
-          <div className="row wrap"><span className="num mute">{p.code}</span><ProjectBadge p={p} /><Badge tone={p.delayDays > 0 ? "critical" : p.status === "completed" ? "done" : p.status !== "active" ? "idle" : isDated(p) && !pastTarget(p) ? "done" : "pending"}>{delayText(p, today)}</Badge></div>
+          <div className="row wrap"><span className="num mute">{p.code}</span><ProjectBadge p={p} /><Badge tone={p.delayDays > 0 ? "critical" : p.status === "completed" ? "done" : p.status !== "active" ? "idle" : isDated(p) && !pastTarget(p) ? "done" : "pending"}>{delayText(p, today)}</Badge>{h.key === "at_risk" && <><Badge tone="pending">{HEALTH.at_risk}</Badge><span className="cap">{h.why.join(", ")}</span></>}</div>
           <div className="between wrap"><h1>{p.name}</h1><div className="row wrap">{p.drawingsUrl && <a href={p.drawingsUrl} target="_blank" rel="noreferrer" className="btn gold"><Icon n="docs" s={18} />Current drawings</a>}{canEdit && <Link href={`/projects/${p.code}/edit`} className="btn">Edit project</Link>}</div></div>
           {p.status === "on_hold" && p.holdCause && <p className="note t-pending">On hold, waiting for {CAUSES[p.holdCause].toLowerCase()}.{p.holdNote && ` ${p.holdNote}`}</p>}
           <div><div className="between" style={{ marginBottom: ".4rem" }}><span className="cap">{p.verified ?? 0}% verified{(p.progress ?? 0) > (p.verified ?? 0) && `, ${p.progress! - (p.verified ?? 0)}% from finished work items not yet verified`}{p.planned !== null ? `. Programme expects ${p.planned}% by today.` : "."}</span><b className="num" style={{ fontSize: "1.25rem" }}>{p.progress === null ? "No milestones" : `${p.progress}%`}</b></div><Progress value={p.progress} planned={p.status === "active" ? p.planned : null} /></div>
-          <dl className="facts">{([["Client", p.clientName], ["Category", p.category ? CATEGORIES[p.category] : "Not set"], ["Property", p.propertyType ?? "Not set"], ["Site", p.location], ["Manager", p.managerName ?? "Not assigned"], ["Start", day(p.start)], ["Target", day(p.target)], ["Contract value", p.contractValue === null ? "Not set" : rm(p.contractValue)]] as const).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+          <dl className="facts">{([["Client", p.clientName], ["Category", p.category ? CATEGORIES[p.category] : "Not set"], ["Property", p.propertyType ?? "Not set"], ["Site", p.location], ["Manager", p.managerName ?? "Not assigned"], ["Sales", p.salesName ?? "Not assigned"], ["Start", day(p.start)], ["Target", day(p.target)], ["Contract value", p.contractValue === null ? "Not set" : rm(p.contractValue)]] as const).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+          <div className="kpis" style={{ marginBottom: 0 }}>{([["Design", p.design, p.designTracked ? "from the design stages" : "from the programme", `/design/${p.code}`], ["Procurement", p.procurement, p.procurementTracked ? "from budget lines and orders" : "from the programme", "/procurement"], ["Site", p.site, "from the programme", "#programme"]] as const).map(([l, v, from, href]) => <Link key={l} href={href} className="kpi"><span className="grow"><span className="between"><span style={{ fontWeight: 600, color: "var(--ink)" }}>{l}</span><b style={{ fontSize: "1.25rem" }}>{v === null ? "–" : `${v}%`}</b></span><Meter value={v ?? 0} /><span className="cap">{v === null ? "nothing to measure yet" : from}</span></span></Link>)}</div>
           {p.scope && <p className="mute" style={{ maxWidth: "75ch" }}>{p.scope}</p>}
         </div>
         <Axo show={layersFor(p.progress)} label={`Unit drawn to ${p.progress ?? 0}% complete`} />
@@ -50,7 +52,7 @@ export function ProjectDetail({ data, people, canEdit, orders, cost }: Props) {
         {programme.length > 0 && <p className="cap" style={{ marginBottom: ".5rem" }}>{p.locked ? p.movedDays > 0 ? `Programme locked. The furthest date is now ${p.movedDays} day${p.movedDays > 1 ? "s" : ""} later than agreed.` : "Programme locked. Every date is as agreed, or earlier." : p.undated > 0 ? `Programme not locked. ${p.undated} of ${programme.length} milestones still need a date.` : "Programme not locked. Lock it once the client agrees, so later moves keep their reason."}</p>}
         {programme.length === 0 ? <Empty icon="calendar" title="No milestones yet"><p>Milestones drive the progress figure. New projects can start from the standard programme.</p></Empty> : <><Gantt list={programme} today={today} />
           <div style={{ marginTop: "1rem" }}>{programme.map((m) => { const slip = m.baseline && m.due ? daysBetween(m.baseline, m.due) : 0; return <div key={m.id} className="mil">
-            <div><b>{m.title}</b> <span className="cap num">{m.weight}% weight{m.tasks > 0 && `, ${m.tasksDone} of ${m.tasks} items done`}</span>{slip !== 0 && <p className="cap num">Agreed {day(m.baseline)}, now {Math.abs(slip)} day{Math.abs(slip) > 1 ? "s" : ""} {slip > 0 ? "later" : "earlier"}</p>}{m.completedOn && <p className="cap">Verified by {m.verifiedBy} on {day(m.completedOn)}{m.selfVerified && ". Self-verified: this person also did the work"}</p>}</div>
+            <div><b>{m.title}</b> <span className="cap num">{m.phase && `${PHASES[m.phase]}, `}{m.weight}% weight{m.tasks > 0 && `, ${m.tasksDone} of ${m.tasks} items done`}</span>{slip !== 0 && <p className="cap num">Agreed {day(m.baseline)}, now {Math.abs(slip)} day{Math.abs(slip) > 1 ? "s" : ""} {slip > 0 ? "later" : "earlier"}</p>}{m.completedOn && <p className="cap">Verified by {m.verifiedBy} on {day(m.completedOn)}{m.selfVerified && ". Self-verified: this person also did the work"}</p>}</div>
             {canEdit && !m.completedOn && !p.locked ? <input type="date" className="in" style={{ width: "10rem" }} aria-label={`Due date for ${m.title}`} defaultValue={m.due ?? ""} key={m.due} disabled={busy} onBlur={(e) => { const v = e.target.value; if (v && v !== m.due) run(() => setMilestoneDue(p.code, m.id, v), `${m.title} is due ${day(v)}.`); }} /> : <span className="num">{day(m.due)}</span>}
             <span className="row">{canEdit && !m.completedOn && <button className="btn sm ghost" disabled={busy} aria-label={`${p.locked ? "Move" : "Edit"} ${m.title}`} onClick={() => setDlg({ mile: m })}>{p.locked ? "Move date" : "Edit"}</button>}
             {m.completedOn ? canEdit ? <button className="btn sm" disabled={busy} onClick={() => setDlg({ reopen: m })}>Reopen</button> : <Badge tone="done">Verified</Badge> : canEdit ? <button className={`btn sm${m.id === next ? " pri" : ""}`} disabled={busy} onClick={() => early(m) ? setDlg({ verify: m }) : sign(m)}>Verify done</button> : <Badge tone="idle">Open</Badge>}</span>

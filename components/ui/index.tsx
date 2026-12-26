@@ -21,5 +21,5 @@ export const Empty = ({ icon = "check", title, children }: { icon?: IconName; ti
 export const Skeleton = ({ h, w }: { h: string; w?: string }) => <div className="skel" style={{ height: h, width: w }} />;
 export const Card = ({ title, action, children, id }: { title?: ReactNode; action?: ReactNode; children: ReactNode; id?: string }) =>
   <section className="card" id={id}>{title && <header><h2>{title}</h2>{action}</header>}{children}</section>;
-export const PageHead = ({ title, sub, children }: { title: string; sub?: ReactNode; children?: ReactNode }) =>
-  <div className="between wrap" style={{ marginBottom: "var(--s5)" }}><div><h1>{title}</h1>{sub && <p className="mute" style={{ marginTop: ".35rem", maxWidth: "70ch" }}>{sub}</p>}</div><div className="row wrap">{children}</div></div>;
+export const PageHead = ({ title, sub, icon, children }: { title: string; sub?: ReactNode; icon?: IconName; children?: ReactNode }) =>
+  <div className="phead2">{icon && <span className="tileic"><Icon n={icon} s={28} /></span>}<div className="txt"><h1>{title}</h1>{sub && <p className="mute">{sub}</p>}</div>{children && <div className="acts">{children}</div>}</div>;

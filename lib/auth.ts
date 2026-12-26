@@ -15,7 +15,7 @@ let dummy: Promise<string> | undefined;
 
 export type SessionUser = {
   id: string; name: string; email: string; role: string; roleName: string; jobTitle: string | null;
-  department: string | null; mustChange: boolean; canEdit: boolean; isAdmin: boolean; canSeeCost: boolean; canBuy: boolean;
+  department: string | null; mustChange: boolean; canEdit: boolean; isAdmin: boolean; canSeeCost: boolean; canBuy: boolean; canLeadDesign: boolean; canDesign: boolean; phone: string | null; pic: string | null;
 };
 
 export async function signIn(email: string, password: string): Promise<{ error: string } | { ok: true }> {
@@ -51,7 +51,9 @@ export const currentUser = cache(async (): Promise<SessionUser | null> => {
       exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'core.projects.manage') as "canEdit",
       exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'core.team.manage') as "isAdmin",
       e.role_code <> 'viewer' and (coalesce(d.name in ('Accounts','Admin & Purchasing'), false) or exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'cost.view')) as "canSeeCost",
-      e.role_code <> 'viewer' and (coalesce(d.name = 'Admin & Purchasing', false) or exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'cost.manage')) as "canBuy"
+      e.role_code <> 'viewer' and (coalesce(d.name = 'Admin & Purchasing', false) or exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'cost.manage')) as "canBuy",
+      exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'design.manage') as "canLeadDesign",
+      exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'design.contribute') as "canDesign", e.phone, e.avatar as pic
     from app_private.sessions s join public.employees e on e.id = s.employee_id
     join app_private.credentials c on c.employee_id = e.id
     join public.roles r on r.code = e.role_code left join public.departments d on d.id = e.department_id

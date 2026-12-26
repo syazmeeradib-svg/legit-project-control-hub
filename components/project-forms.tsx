@@ -10,11 +10,12 @@ export function ProjectForm({ people, clients, workspace, project }: { workspace
   const [state, action, pending] = useAction(project ? updateProject.bind(null, project.code) : createProject);
   const [client, setClient] = useState(clients.length ? "" : "new"), e = state?.fields ?? {};
   const [v, setV] = useState<Record<string, string>>({ name: project?.name ?? "", category: project?.category ?? "", propertyType: project?.propertyType ?? "", location: project?.location ?? "", region: project?.region ?? "klang_valley", stage: project?.stage ?? "planning", status: project?.status ?? "active",
-    manager: project?.managerId ?? "", start: project?.start ?? "", target: project?.target ?? "", value: project?.contractValue?.toFixed(2) ?? "", scope: project?.scope ?? "", drawings: project?.drawingsUrl ?? "", cause: project?.holdCause ?? "", holdNote: project?.holdNote ?? "", clientName: "", clientPhone: "", moveCause: "", moveNote: "" });
+    manager: project?.managerId ?? "", sales: project?.salesId ?? "", start: project?.start ?? "", target: project?.target ?? "", value: project?.contractValue?.toFixed(2) ?? "", scope: project?.scope ?? "", drawings: project?.drawingsUrl ?? "", cause: project?.holdCause ?? "", holdNote: project?.holdNote ?? "", clientName: "", clientPhone: "", moveCause: "", moveNote: "" });
   // The workspace this form was opened in. It must not follow a switch made in another tab.
   const [opened] = useState(workspace);
   // A manager who has left must still show, or saving would silently clear them.
   const managers = project?.managerId && !people.some((p) => p.id === project.managerId) ? [...people, { id: project.managerId, name: `${project.managerName ?? "Former member"} (no longer active)` }] : people;
+  const sellers = project?.salesId && !people.some((p) => p.id === project.salesId) ? [...people, { id: project.salesId, name: `${project.salesName ?? "Former member"} (no longer active)` }] : people;
   const moved = !!project && v.target !== (project.target ?? ""), late = project?.lastOpenDue && v.target && v.target < project.lastOpenDue && !(moved && !project.locked && project.lastOpenDue === project.target) ? project.lastOpenDue : null;
   const b = (name: string) => ({ name, value: v[name], error: e[name], onChange: (x: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [name]: x.target.value }) });
   return (
@@ -30,6 +31,7 @@ export function ProjectForm({ people, clients, workspace, project }: { workspace
       {project && <Field label="Status" as="select" {...b("status")}>{opts(STATUSES)}</Field>}
       {project && v.status === "on_hold" && <><Field label="Waiting for" as="select" {...b("cause")}><option value="">Choose</option>{opts(CAUSES)}</Field><Field label="Details" hint="Optional" maxLength={200} {...b("holdNote")} /></>}
       <Field label="Project manager" as="select" {...b("manager")}><option value="">Not assigned</option>{managers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Field>
+      <Field label="Sales person" as="select" hint="Who the client deals with" {...b("sales")}><option value="">Not assigned</option>{sellers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Field>
       <Field label="Start date" type="date" {...b("start")} />
       <Field label="Target completion" type="date" {...b("target")} />
       {moved && project.locked && <><Field label="Why did the target move?" as="select" {...b("moveCause")}><option value="">Choose</option>{opts(CAUSES)}</Field><Field label="Details of the move" hint="Optional, for example late tile choice" maxLength={500} {...b("moveNote")} /></>}

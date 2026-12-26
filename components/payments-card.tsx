@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { recordPayment, removeMilestone, saveMilestone, voidReceipt, type FormState } from "@/lib/actions";
-import { CAUSES, day, METHODS, rm, sen, type ProjectRow, type Tone } from "@/lib/domain";
+import { CAUSES, day, METHODS, PHASES, rm, sen, type ProjectRow, type Tone } from "@/lib/domain";
 import type { Milestone, Receipt } from "@/lib/queries";
 import { Badge, Card, Empty, Icon, Progress } from "./ui";
 import { ActionForm, Confirm, Dialog, Field, FormNote, useAction } from "./ui/client";
@@ -36,6 +36,7 @@ export function MilestoneForm({ code, kind, m, locked, onDone, onRemove }: { cod
   return <ActionForm action={act} pending={busy} className="form" version={m?.version}><FormNote s={s} />
     <Field label={pay ? "Stage" : "Milestone"} name="title" full defaultValue={m?.title} hint={pay ? "For example 30% before installation" : undefined} error={e.title} />
     {pay ? <Field label="Amount (RM)" name="amount" inputMode="decimal" readOnly={!!m?.changeId} hint={m?.changeId ? "Set by the client's approval" : undefined} defaultValue={m?.amount?.toFixed(2) ?? ""} error={e.amount} /> : <Field label="Weight (%)" name="weight" inputMode="numeric" hint="Its share of the progress figure" defaultValue={m?.weight ?? 10} error={e.weight} />}
+    {!pay && <Field label="Department" name="phase" as="select" hint="Whose progress this counts towards" defaultValue={m?.phase ?? "site"} error={e.phase}>{options(PHASES)}</Field>}
     <Field label="Due date" name="due" type="date" value={due} onChange={(x: React.ChangeEvent<HTMLInputElement>) => setDue(x.target.value)} error={e.due} />
     {why && <><Field label="Why did it move?" name="cause" as="select" error={e.cause}><option value="">Choose</option>{options(CAUSES)}</Field><Field label="Details" name="note" hint="Optional, for example tile discontinued" maxLength={500} /></>}
     {onRemove && <div className="full"><button type="button" className="btn sm danger" onClick={onRemove}>Remove</button></div>}

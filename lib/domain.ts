@@ -49,6 +49,10 @@ export type ProjectRow = {
   milestones: number; undated: number; verified: number | null; movedDays: number; locked: boolean; holdCause: Cause | null; holdNote: string | null; drawingsUrl: string | null; paymentsUndated: number; paymentsChanges: number; version: string;
   /** Latest due date among milestones not yet verified. Later than the target means the two do not agree. */
   lastOpenDue: string | null;
+  salesId: string | null; salesName: string | null; salesPic: string | null;
+  /** Percent per department, or null when there is nothing to measure yet. "Tracked" means the figure comes from that department's own records, not from the programme. */
+  design: number | null; designTracked: boolean; procurement: number | null; procurementTracked: boolean; site: number | null;
+  paymentOverdue: number; lateDeliveries: number;
 };
 export type WorkRow = {
   id: string; title: string; category: WorkCategory; projectCode: string; projectName: string; assigneeId: string | null; assignee: string | null;
@@ -63,6 +67,7 @@ export type NoticeRow = { id: string; kind: string; title: string; at: string; r
 
 export type DashboardData = {
   today: string;
+  attention: { label: string; n: number; href: string; hot: boolean }[];
   projects: ProjectRow[];
   deadlines: WorkRow[];
   /** The 30 most serious. alertsTotal is the true number. */
@@ -81,6 +86,18 @@ export const isDated = (p: Pick<ProjectRow, "milestones" | "undated">) => p.mile
 export const sen = (n: number) => (Math.sign(n) * Math.round(Number((Math.abs(n) * 100).toFixed(6)))) / 100;
 export const projectTone = (p: Pick<ProjectRow, "status" | "delayDays">): Tone =>
   p.status === "completed" ? "done" : p.status !== "active" ? "idle" : p.delayDays > 0 ? "critical" : "progress";
+/** Nothing is late yet, but a milestone is planned after the day we promised to finish. */
+export const pastTarget = (p: ProjectRow) => p.status === "active" && p.delayDays === 0 && isDated(p) && !!p.target && !!p.lastOpenDue && p.lastOpenDue > p.target;
+export const HEALTH = { on_track: "On track", at_risk: "At risk", delayed: "Delayed", on_hold: "On hold", completed: "Completed", cancelled: "Cancelled" } as const;
+export type Health = keyof typeof HEALTH;
+/** One rule for every page. Delayed is about dates only. At risk lists what could delay it next. */
+export function health(p: ProjectRow): { key: Health; tone: Tone; why: string[] } {
+  if (p.status !== "active") return { key: p.status, tone: p.status === "completed" ? "done" : "idle", why: p.status === "on_hold" && p.holdCause ? [`Waiting for ${CAUSES[p.holdCause].toLowerCase()}`] : [] };
+  const why = [pastTarget(p) && "Milestone after target", !isDated(p) && "Dates not set", p.planned !== null && p.progress !== null && p.planned - p.progress >= 10 && `${p.planned - p.progress} points behind plan`,
+    p.lateDeliveries > 0 && `${p.lateDeliveries} late deliver${p.lateDeliveries > 1 ? "ies" : "y"}`, p.paymentOverdue > 0 && "Client payment overdue"].filter((x): x is string => !!x);
+  if (p.delayDays > 0) return { key: "delayed", tone: "critical", why: [`${p.delayDays} day${p.delayDays > 1 ? "s" : ""} behind`, ...why] };
+  return why.length ? { key: "at_risk", tone: "pending", why } : { key: "on_track", tone: "done", why };
+}
 export const projectLabel = (p: Pick<ProjectRow, "status" | "stage">) => (p.status === "active" ? STAGES[p.stage] : STATUSES[p.status]);
 
 export const workTone = (w: Pick<WorkRow, "status" | "due">, today: string): Tone =>
@@ -111,6 +128,23 @@ export const when = (iso: string) => {
   return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}, ${h % 12 || 12}:${String(d.getUTCMinutes()).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
 };
 export const initials = (name: string) => name.replace(/\(.*?\)/g, "").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+
+// Design ------------------------------------------------------------------------------------------------
+export const PHASES = { design: "Design", procurement: "Procurement", site: "Site" } as const;
+export type Phase = keyof typeof PHASES;
+export type DesignStage = { code: string; name: string; short: string; output: string | null; inScope: boolean; status: WorkStatus; due: string | null; done: string | null };
+export type DesignRow = {
+  id: string; code: string; name: string; clientName: string; projectStatus: Status; leadId: string | null; lead: string | null; status: WorkStatus; start: string | null; due: string | null; progress: number;
+  /** The stage being worked on, or the next one to start. Null once everything is done. */
+  stage: string | null; stageCode: string | null; stageDue: string | null; tasks: number; tasksLate: number;
+};
+export type Designer = { id: string; name: string; title: string | null; pic: string | null; capacity: number };
+/** Load is the number of running designs against the number this person can carry at once. */
+export const load = (jobs: number, capacity: number) => Math.round((jobs / capacity) * 100);
+export const LOADS = { available: ["Available", "done"], balanced: ["Balanced", "progress"], full: ["Full", "pending"], overloaded: ["Overloaded", "critical"] } as const satisfies Record<string, readonly [string, Tone]>;
+export const loadKey = (pct: number): keyof typeof LOADS => (pct > 100 ? "overloaded" : pct >= 85 ? "full" : pct >= 50 ? "balanced" : "available");
+export const isRunning = (d: Pick<DesignRow, "status" | "projectStatus">) => d.projectStatus === "active" && d.status !== "completed" && d.status !== "cancelled" && d.status !== "on_hold";
+export type Company = { name: string; product: string; legalName: string | null; registrationNo: string | null; phone: string | null; email: string | null; address: string | null; prefix: string; version: string };
 
 // Costs ------------------------------------------------------------------------------------------------
 /** Names only, to group the budget. Not a rate library and not company policy. */

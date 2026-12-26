@@ -40,8 +40,16 @@ Budget line (trade, qty, unit cost)        what we plan to spend
 - **Who sees prices**: admin, management, project managers, and the Accounts and Purchasing departments. The database enforces it (`app.can_see_cost()`), including in the history. Everyone else reads quantities through `app.purchase_items()`, which has no price column.
 - Not recorded: supplier invoices, subcontractor claims, retention and payments out. "Committed" is not "paid".
 
+## Command centre and design, added by 0012
+- **Department figures** come from `app.project_signals()`: design from its stages, procurement from budget lines and deliveries, site from its milestones. It returns no purchase price.
+- **Before a department keeps its own records**, its figure comes from the milestones marked for that department. The overall figure is always the weighted programme.
+- **Health**: delayed when a date has passed; at risk for a late delivery, an overdue client payment or progress behind the programme. The reason is shown beside it (`health()` in `lib/domain.ts`).
+- **Design sign-off** is refused while an earlier stage is open. A stage counts half while in progress.
+- **Designer load** is running designs against the number that person can carry, set in Settings.
+- **Company name, system name and project ID prefix** are one row in `company_profile`.
+
 ## Business rules
-- **ID**: `LI-YYYY-NNN`, assigned by the database, never reused or changed.
+- **ID**: `LEGIT-YYYY-NNN`, assigned by the database (the prefix is set in Settings, Company), never reused or changed.
 - **Progress**: weighted milestones. Verified = full weight. Open = the share of its work items completed. Nobody types a percentage.
 - **Delay**: days past the target date, or past the oldest unverified milestone, whichever is greater. Active projects only.
 - **Milestone verification**: refused while linked work is open.

@@ -8,5 +8,5 @@ import { getToday } from "@/lib/queries";
 export async function generateMetadata({ params }: { params: Promise<{ code: string }> }) { return { title: `Costs, ${(await params).code}` }; }
 export default async function Page({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params, user = await requireUser(), data = user.canSeeCost ? await getProjectCosts(code) : null; if (!data) notFound();
-  return <><BackLink href={`/projects/${code}`}>{data.cost.name}</BackLink><PageHead title="Costs" /><ProjectCosts {...data} today={await getToday()} canBuy={user.canBuy} workspace={(await isDemoWorkspace()) ? "demo" : "live"} /></>;
+  return <><BackLink href={`/projects/${code}`}>{data.cost.name}</BackLink><PageHead title="Costs" icon="costs" /><ProjectCosts {...data} today={await getToday()} canBuy={user.canBuy} workspace={(await isDemoWorkspace()) ? "demo" : "live"} /></>;
 }

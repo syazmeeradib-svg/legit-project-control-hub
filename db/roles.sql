@@ -19,16 +19,18 @@ grant usage on schema public, app_private to hub_app;
 -- Sign-in and sessions: exactly the columns lib/auth.ts and lib/attempts.ts touch.
 revoke all on app_private.credentials, app_private.sessions, employees, departments, roles, role_permissions from hub_app;
 revoke all (employee_id, password_hash, must_change, failed_attempts, locked_until, updated_at) on app_private.credentials from hub_app;
-revoke all (id, full_name, email, phone, job_title, department_id, role_code, is_active, is_demo) on employees from hub_app;
+revoke all (id, full_name, email, phone, job_title, department_id, role_code, is_active, is_demo, avatar) on employees from hub_app;
+revoke all on company_profile from hub_app;
 grant select (employee_id, password_hash, must_change, failed_attempts, locked_until), insert (employee_id, password_hash, must_change),
   update (password_hash, must_change, failed_attempts, locked_until, updated_at) on app_private.credentials to hub_app;
 grant select, insert, delete on app_private.sessions to hub_app;
-grant select (id, full_name, email, job_title, department_id, role_code, is_active, is_demo) on employees to hub_app;
+grant select (id, full_name, email, job_title, department_id, role_code, is_active, is_demo, phone, avatar) on employees to hub_app;
+grant select on company_profile to hub_app;
 grant select on departments, roles, role_permissions to hub_app;
 
--- Row-level security applies to hub_app because it owns nothing. It must read these four before anyone is signed in.
+-- Row-level security applies to hub_app because it owns nothing. It must read these before anyone is signed in.
 do $$ declare t text; begin
-  foreach t in array array['employees','departments','roles','role_permissions'] loop
+  foreach t in array array['employees','departments','roles','role_permissions','company_profile'] loop
     execute format('drop policy if exists sign_in on public.%I', t);
     execute format('create policy sign_in on public.%I for select to hub_app using (true)', t);
   end loop;

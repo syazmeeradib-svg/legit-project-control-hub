@@ -5,4 +5,5 @@ const [{ n }] = await sql`select count(*)::int n from projects where is_demo`;
 if (n) console.log("Demo data already present.");
 else { await sql.unsafe(readFileSync("db/demo-data.sql", "utf8")); console.log("Seeded 9 demo projects."); }
 await sql.unsafe(readFileSync("db/demo-costs.sql", "utf8")); // adds nothing if already there
+await sql.unsafe(readFileSync("db/demo-design.sql", "utf8"));
 await sql.end();
