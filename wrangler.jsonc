@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "legit-project-control-hub",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  // Create it with query caching OFF: sign-in and permissions must never come from a cache.
+  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "PASTE_HYPERDRIVE_ID" }],
+  // Run next to the database: Supabase id-cos is in Singapore, and one page makes several queries.
+  "placement": { "region": "aws:ap-southeast-1" },
+  // Sign-in hashes passwords, which needs more than the 10 ms the free plan allows.
+  "limits": { "cpu_ms": 1000 },
+  "observability": { "enabled": true }
+}

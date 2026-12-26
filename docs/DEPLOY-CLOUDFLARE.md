@@ -1,0 +1,35 @@
+# Deploy to Cloudflare Workers
+
+**Plan:** Workers Paid (minimum US$5 a month). The free plan allows 10 ms of CPU per request; checking a password takes about 25 ms.
+
+```
+Phone / PC ── HTTPS ── Cloudflare Worker (the app) ── Hyperdrive (holds the database password) ── TLS ── Supabase id-cos
+```
+
+## Once, by the account owner
+1. Create a Cloudflare account, turn on two-factor sign-in, and choose Workers Paid.
+2. Put this code in a **private** GitHub repository.
+3. Have the `id_cos_owner` database password ready. If nobody has it, reset it in Supabase. A reset disconnects any other app that still uses it.
+4. In Cloudflare, create a Hyperdrive configuration for the Supabase database:
+   - User `id_cos_owner`, database `postgres`, host and port from Supabase > Connect. Try the direct connection first; if Cloudflare cannot reach it, use the session pooler, where the user is `id_cos_owner.<project ref>`.
+   - **Turn query caching off.** Otherwise a deactivated account could keep working for a while.
+5. Copy the Hyperdrive ID into `wrangler.jsonc` in place of `PASTE_HYPERDRIVE_ID`. The ID is not a password.
+6. In Cloudflare, create a Worker from the GitHub repository. Build command `npm run cf:build`, deploy command `npx opennextjs-cloudflare deploy`.
+
+Never put the database password in GitHub, in chat or in `wrangler.jsonc`. It belongs only in Hyperdrive.
+
+## Check before staff use it
+- [ ] Sign in as admin, then change the password
+- [ ] Create one project, add a work item, record a payment, reload: everything is still there
+- [ ] Deactivate a test account: it loses access at once
+- [ ] Install on one iPhone and one Android phone
+- [ ] Open `/tv` on the office TV
+
+## Own address
+Add a custom domain to the Worker, for example `hub.` in front of the company domain. The domain's DNS must be managed in Cloudflare. Moving DNS can affect the company website and email, so copy every existing record first.
+
+## Undo a bad release
+Cloudflare > the Worker > Deployments > choose the previous version > Rollback. This does not undo database changes.
+
+## Test on a computer
+`npm run test:cf` runs all browser tests on Cloudflare's runtime with a local database.

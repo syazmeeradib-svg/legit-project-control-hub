@@ -1,0 +1,45 @@
+{
+  "name": "legit-project-control-hub",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "db:local": "node scripts/db.ts local",
+    "db:migrate": "node scripts/db.ts migrate",
+    "db:seed-demo": "node scripts/seed-demo.ts",
+    "db:backup": "sh scripts/backup.sh",
+    "db:restore-check": "sh scripts/restore-check.sh",
+    "user:create": "node scripts/create-user.ts",
+    "test:db": "node --test tests/db.test.ts",
+    "test:e2e": "node tests/e2e.mjs",
+    "test": "sh scripts/test-all.sh",
+    "cf:build": "opennextjs-cloudflare build && node scripts/cf-check.ts",
+    "cf:preview": "node scripts/cf-preview.ts",
+    "cf:deploy": "npm run cf:build && node scripts/cf-check.ts deploy && opennextjs-cloudflare deploy",
+    "test:cf": "sh scripts/test-cf.sh"
+  },
+  "dependencies": {
+    "@fontsource-variable/hanken-grotesk": "^6.0.0",
+    "@fontsource-variable/oswald": "^6.0.0",
+    "@opennextjs/cloudflare": "^1.21.2",
+    "next": "^16.5.3",
+    "postgres": "^4.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^5.9.3",
+    "wrangler": "^4.177.0"
+  }
+}

@@ -1,0 +1,14 @@
+node_modules
+.next
+.env*
+!.env.example
+*.tsbuildinfo
+next-env.d.ts
+dist
+.open-next
+.wrangler
+.dev.vars*
+backups/
+
+# Internal reports: live database state and open weaknesses. Not for a public repository.
+docs/internal/

@@ -1,0 +1,40 @@
+"use client";
+import Link from "next/link";
+import { useState } from "react";
+import { createProject, updateProject } from "@/lib/actions";
+import { CATEGORIES, CAUSES, REGIONS, STAGES, STATUSES, type ProjectRow } from "@/lib/domain";
+import { ActionForm, Field, FormNote, Submit, useAction } from "./ui/client";
+
+const opts = (o: Record<string, string>) => Object.entries(o).map(([v, l]) => <option key={v} value={v}>{l}</option>);
+export function ProjectForm({ people, clients, project }: { people: { id: string; name: string }[]; clients: { id: string; name: string }[]; project?: ProjectRow & { scope: string | null } }) {
+  const [state, action, pending] = useAction(project ? updateProject.bind(null, project.code) : createProject);
+  const [client, setClient] = useState(clients.length ? "" : "new"), e = state?.fields ?? {};
+  const [v, setV] = useState<Record<string, string>>({ name: project?.name ?? "", category: project?.category ?? "", propertyType: project?.propertyType ?? "", location: project?.location ?? "", region: project?.region ?? "klang_valley", stage: project?.stage ?? "planning", status: project?.status ?? "active",
+    manager: project?.managerId ?? "", start: project?.start ?? "", target: project?.target ?? "", value: project?.contractValue?.toFixed(2) ?? "", scope: project?.scope ?? "", drawings: project?.drawingsUrl ?? "", cause: project?.holdCause ?? "", holdNote: project?.holdNote ?? "", clientName: "", clientPhone: "" });
+  const b = (name: string) => ({ name, value: v[name], error: e[name], onChange: (x: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [name]: x.target.value }) });
+  return (
+    <ActionForm action={action} pending={pending} className="card form" version={project?.version}>
+      <Field label="Project name" full {...b("name")} />
+      {!project && <><Field label="Client" name="client" as="select" value={client} onChange={(x: React.ChangeEvent<HTMLSelectElement>) => setClient(x.target.value)} error={e.client}><option value="">Choose a client</option><option value="new">Add a new client</option>{clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Field>
+        {client === "new" ? <Field label="New client name" {...b("clientName")} /> : <span className="hidem" />}{client === "new" && <Field label="Client phone" type="tel" hint="Optional" {...b("clientPhone")} />}</>}
+      <Field label="Category" as="select" {...b("category")}><option value="">Choose a category</option>{opts(CATEGORIES)}</Field>
+      <Field label="Property type" hint="For example 2-storey terrace" {...b("propertyType")} />
+      <Field label="Site location" {...b("location")} />
+      <Field label="Region" as="select" {...b("region")}>{opts(REGIONS)}</Field>
+      <Field label="Stage" as="select" {...b("stage")}>{opts(STAGES)}</Field>
+      {project && <Field label="Status" as="select" {...b("status")}>{opts(STATUSES)}</Field>}
+      {project && v.status === "on_hold" && <><Field label="Waiting for" as="select" {...b("cause")}><option value="">Choose</option>{opts(CAUSES)}</Field><Field label="Details" hint="Optional" {...b("holdNote")} /></>}
+      <Field label="Project manager" as="select" {...b("manager")}><option value="">Not assigned</option>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Field>
+      <Field label="Start date" type="date" {...b("start")} />
+      <Field label="Target completion" type="date" {...b("target")} />
+      <Field label="Contract value (RM)" inputMode="decimal" {...b("value")} />
+      <Field label="Current drawings link" full type="url" hint="The one Google Drive folder with issued drawings. The team opens it from the project page." {...b("drawings")} />
+      <Field label="Scope" as="textarea" full {...b("scope")} />
+      {!project && <div className="full stack">
+        <label className="check"><input type="checkbox" name="programme" defaultChecked /><span><b>Add a standard programme</b><br /><span className="cap">Design approval 25%, Procurement 15%, Site works 30%, Installation 20%, Handover 10%. Set the dates on the project page.</span></span></label>
+        <label className="check"><input type="checkbox" name="paymentPlan" /><span><b>Add the 40 / 30 / 25 / 5 payment plan</b><br /><span className="cap">Needs a contract value. Set each due date on the project page.</span></span></label></div>}
+      <FormNote s={state} />
+      <div className="full row" style={{ justifyContent: "flex-end" }}><Link href={project ? `/projects/${project.code}` : "/projects"} className="btn">Cancel</Link><Submit>{project ? "Save changes" : "Create project"}</Submit></div>
+    </ActionForm>
+  );
+}

@@ -1,0 +1,38 @@
+# Architecture
+
+## Starting point
+The `id-cos` database already held employees, roles, departments, clients, projects, design stages, the activity log, and password and session tables.
+
+Decision: extend this database, do not create a second one. A separate database would split project records between two systems.
+
+## Shape
+```
+Browser / PWA ── HTTPS ── Next.js server ── one Postgres transaction per request ── Supabase Postgres
+   no data stored          sign-in, validation      role id_cos_app + employee id        row-level security, constraints, triggers
+```
+
+| Layer | Files | Rule |
+|---|---|---|
+| Screens | `app/`, `components/` | Never talks to the database directly |
+| Reads | `lib/queries.ts` | Always scoped to demo or live |
+| Writes | `lib/actions.ts` | Checks sign-in, permission and input |
+| Labels, statuses, formats | `lib/domain.ts` | One definition, used everywhere |
+| Design tokens | `styles/tokens.css` | Colours, type and spacing start here |
+| Database | `db/migrations/` | Numbered files, never edited after they are applied |
+
+## Data model added by 0005
+`projects` gains stage, category, contract value, target and completion dates. New tables: `project_members`, `project_milestones` (programme and payment), `project_tasks`, `project_documents` (metadata only), `notifications`, `audit_log`. All link by foreign key to the one project record.
+
+## Business rules
+- **ID**: `LI-YYYY-NNN`, assigned by the database, never reused or changed.
+- **Progress**: weighted milestones. Verified = full weight. Open = the share of its work items completed. Nobody types a percentage.
+- **Delay**: days past the target date, or past the oldest unverified milestone, whichever is greater. Active projects only.
+- **Milestone verification**: refused while linked work is open.
+- **Payments**: stage amounts add up to the contract value to the sen; receiving more than the stage amount is refused.
+- **Demo data**: a database constraint stops a demo project using a live client, and the reverse. Demo and live are never on screen together.
+
+## Security
+- Passwords hashed with scrypt; lock after repeated failures; sessions stored as hashes in an HTTP-only cookie.
+- Every working role can view and update projects. `viewer` is read-only. Only admin manages accounts.
+- The audit history is written by triggers. The app role can read it but cannot change it.
+- The PWA caches only interface files. Project data is never kept on the device, so the app needs a connection.
