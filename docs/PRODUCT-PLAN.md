@@ -12,11 +12,11 @@ Status words mean one thing here. **Built**: working and tested. **Partial**: pa
 | Module | Status | Works today | Missing against the specification |
 |---|---|---|---|
 | M01 Dashboard | **Built** (wave 1) | One row per project: sales, design, procurement, site and overall %, client payment, next milestone, health with its reason. Six filters, search, attention counts, next milestones, alerts, purchases waiting for you | "Over budget" alert, which needs wave 4 |
-| M02 Projects | **Partial** | Registration, automatic ID, client, contract, team, programme, field-by-field history (who, old, new, when) | Client contacts as a list, client address, documents, page tabs |
+| M02 Projects | **Partial** | Registration, automatic ID, client, contract, team, programme, field-by-field history (who, old, new, when), documents | Client contacts as a list, client address, page tabs |
 | M03 Sales | **Not built** | Sales person per project; client changes with price and approval proof | Pipeline, client quotation, client BOQ, requests |
-| M04 Design | **Partial** (wave 1) | Team cards with load, design stages with dates, by-stage, workload and timeline views, design items | Drawing register, upload, revisions, client feedback |
-| M05 Procurement | **Built** (wave 2) | Material request, quotations side by side, recommendation, Finance review, Boss approval with cover by the coordinator, purchase order, part and rejected deliveries, returns, late deliveries, budget check | Quotation files, which need the storage of wave 3; vendor confirmation as its own step |
-| M06 Site | **Partial** | Site issues, hold reasons, WhatsApp message to subcontractors | Contractor schedule, readiness checklist, defects with photos, VO request |
+| M04 Design | **Built** (waves 1 and 3) | Team cards with load, design stages with dates, by-stage, workload and timeline views, design items, drawing register with revisions, internal check and the client's answer | Client's own sign-in to comment, not planned |
+| M05 Procurement | **Built** (wave 2) | Material request, quotations side by side, recommendation, Finance review, Boss approval with cover by the coordinator, supplier's file on each quotation, purchase order, part and rejected deliveries, returns, late deliveries, budget check | Vendor confirmation as its own step |
+| M06 Site | **Built** (wave 3) | Contractor schedule with seven steps, readiness and handover checklists, defects with photos, handover record, client changes, site issues, WhatsApp message | Daily site report |
 | M07 Costs | **Partial** | Budget by trade, committed, expected cost, expected margin, reasons for going over | Actual cost, contingency, cost curve |
 | M08 Finance | **Partial** | Payment stages, receipts, void with reason, overdue | Client invoices, supplier bills, payments out |
 | M09 Settings | **Partial** (wave 1) | My profile, 16 block pictures, team and access, account history, company profile, version | Configurable roles, own photo, password reset by email |
@@ -32,7 +32,7 @@ Status words mean one thing here. **Built**: working and tested. **Partial**: pa
 | 5 | Every purchase goes to the boss. That includes RM50 of hinges | Built as specified, with one setting: a small-purchase limit, default RM0, so nothing skips approval until a director sets it |
 | 6 | Earlier decision: everybody may edit projects. The new specification: roles own their part | Visibility stays open. Approvals, contract, prices and payments become role-restricted |
 | 7 | M07 and M08 both list supplier bills and payments | Costs **reads** them. Finance **owns** them |
-| 8 | Handover appears in Sales, Site and a separate menu item | One handover record, owned by Site. Sales reads it. The separate menu item goes away in wave 3 |
+| 8 | Handover appears in Sales, Site and a separate menu item | One handover record, owned by Site. Sales reads it. The separate menu item is gone |
 | 9 | Site "client request" and Sales "client request" | One record with one status. Either side can raise it; Sales prices it |
 
 ### Not worth building
@@ -49,7 +49,7 @@ Status words mean one thing here. **Built**: working and tested. **Partial**: pa
 Browser / PWA ─ HTTPS ─ Next.js on Cloudflare ─ one transaction per request ─ PostgreSQL
  no business data        sign-in, input checks     as the signed-in person      permissions, rules, history
                                  │
-                                 └─ wave 3: private file storage, opened by short-lived links
+                                 └─ files: in the same database in small parts, opened only with a sign-in
 ```
 
 | Principle | Meaning in practice |
@@ -125,7 +125,7 @@ erDiagram
 |---|---|---|
 | 1, done | `company_profile`, profile picture, department of a milestone, design stages, `project_signals()` | Everything is an addition. The previous version of the app still runs on the new database |
 | 2, done | `purchase_requests`, `purchase_request_lines`, `supplier_quotes`, `supplier_quote_lines`, `purchase_decisions`, `approval_cover`, `supplier_returns`, three roles, the small-purchase limit | New tables. Orders made before the change keep working without a request. The previous version still reads the new database, but cannot issue an order there |
-| 3 | `files`, `site_contractors`, `contractor_dates`, `site_readiness`, `defects` | Existing site issues stay where they are; defects link to them |
+| 3, done | `site_contractors`, `contractor_dates`, `site_checks`, `defects`, `handovers`, `file_parts`; new columns on `project_documents` and `design_revisions` | Everything is an addition. Existing site issues stay where they are; defects link to them |
 | 4 | `client_quotes`, `client_quote_lines`, `supplier_bills`, `supplier_payments`, `client_invoices` | New tables |
 | 5 | Editable `role_permissions`, login reset tokens | Current role set is the default |
 | 6 | `companies`, a company on every record | Rehearsed on a copy of live first |
@@ -170,8 +170,8 @@ Each wave ends with something usable, passes every test, and goes live only afte
 | Wave | Delivers | You decide before it starts |
 |---|---|---|
 | **1. Command centre** (released) | One-row dashboard, design team and stages, company profile, profiles, new theme | Settled |
-| **2. Purchase approval** (built, waiting for release) | Material request, 2–3 quotations side by side, recommendation, finance review, boss approval, PO, returns | Stand-in for the Boss is settled: the Project Coordinator. Before real use: name the people who are Finance, Boss, coordinator and purchasing in Settings, Team |
-| **3. Site and files** | Private storage, contractor schedule on the master timeline, readiness checklist, defects with photos, VO request, drawing register | Storage budget; defect liability period |
+| **2. Purchase approval** (released) | Material request, 2–3 quotations side by side, recommendation, finance review, boss approval, PO, returns | Stand-in for the Boss is settled: the Project Coordinator. Before real use: name the people who are Finance, Boss, coordinator and purchasing in Settings, Team |
+| **3. Site and files** (released) | Private storage, contractor schedule on the master timeline, readiness checklist, defects with photos, client changes, drawing register, handover | Still open: paid storage before many real photos. The defect liability date is typed per project |
 | **4. Sales and money** | Pipeline, client quotation and BOQ to budget, supplier bills, actual cost, client invoices, cost curve | Accountant's view on SST, retention and progress claims |
 | **5. Access and reports** | Configurable roles, own photo, password reset by email, PDF and Excel reports | Own domain and email service |
 | **6. Several companies** | Company separation, white-label, subscription fields without billing | A second company that is ready to use it |

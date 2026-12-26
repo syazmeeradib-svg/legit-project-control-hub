@@ -1,7 +1,7 @@
 "use server";
 import type { FormState } from "./actions";
-import { day, WORK_STATUS } from "./domain";
-import { isDate, isUuid, log, onProject, orNull, stale, text } from "./edit";
+import { day, DRAWING_KINDS, WORK_STATUS } from "./domain";
+import { isDate, isUuid, log, newId, onProject, orNull, stale, text, tooLong } from "./edit";
 import { version } from "./queries";
 
 /** Sets up the design of a project, or changes who leads it and when it is due. */
@@ -48,4 +48,59 @@ export async function setStage(code: string, stage: string, change: { status?: s
     if (!done.length) return { error: "Only the lead designer, the design lead or a project manager can change this stage." };
     await log(sql, id, me, "design.stage", status !== undefined ? `set ${s.name.toLowerCase()} to ${WORK_STATUS[status as keyof typeof WORK_STATUS].toLowerCase()}` : due !== undefined ? `set ${s.name.toLowerCase()} due ${day(due || null)}` : `${inScope ? "added" : "left out"} ${s.name.toLowerCase()} ${inScope ? "to" : "of"} the design scope`);
   });
+}
+
+// Drawings ----------------------------------------------------------------------------------------------
+export async function saveDrawing(code: string, id: string | null, _: FormState, f: FormData): Promise<FormState> {
+  const v = { title: text(f, "title"), no: text(f, "no"), kind: text(f, "kind"), stage: text(f, "stage"), area: text(f, "area"), assignee: text(f, "assignee"), due: text(f, "due") }, fields: Record<string, string> = {};
+  if (v.title.length < 2) fields.title = "Name the drawing."; else if (v.title.length > 160) fields.title = tooLong(v.title, 160)!;
+  if (v.no.length > 40) fields.no = "Use 40 characters or fewer."; if (v.due && !isDate(v.due)) fields.due = "Enter a valid date."; if (v.assignee && !isUuid(v.assignee)) fields.assignee = "Choose from the list.";
+  if (Object.keys(fields).length) return { fields }; if (!Object.hasOwn(DRAWING_KINDS, v.kind)) return { error: "Choose a type." };
+  return onProject(code, async (sql, p, me) => {
+    const [g] = await sql`select id from design_projects where project_id = ${p}`; if (!g) return { error: "Set up the design first." };
+    if (v.no && (await sql`select 1 from design_deliverables where design_project_id = ${g.id} and lower(drawing_no) = lower(${v.no}) and id <> ${id ?? newId(f)}`).length) return { fields: { no: "This number is already used on this project." } };
+    const row = { title: v.title, drawing_no: orNull(v.no), kind: v.kind, stage_code: v.stage, area: orNull(v.area.slice(0, 80)), assignee_id: orNull(v.assignee), due_date: orNull(v.due) };
+    if (id) {
+      const [d] = await sql`select ${version(sql, "d")} as version, d.current_revision as n from design_deliverables d where d.id = ${id} and d.design_project_id = ${g.id} for update`; if (!d) return { error: "This drawing no longer exists." };
+      if (d.version !== text(f, "version")) return stale(sql, id, me);
+      if (!(await sql`update design_deliverables set ${sql(row)} where id = ${id} returning id`).length) return { error: "You do not have permission to do this." };
+      return { ok: "Drawing saved." };
+    }
+    const [made] = await sql`insert into design_deliverables ${sql({ id: newId(f), design_project_id: g.id, created_by: me, requires_management_approval: !!f.get("boss"), ...row })} on conflict (id) do nothing returning id`;
+    if (made) await log(sql, p, me, "design.drawing", `added the drawing ${[v.no, v.title].filter(Boolean).join(" ")}`);
+    return { ok: "Drawing added." };
+  }, { form: f });
+}
+export async function cancelDrawing(code: string, id: string): Promise<FormState> {
+  return onProject(code, async (sql, p, me) => {
+    const [d] = await sql`update design_deliverables d set status = 'cancelled' from design_projects g where d.id = ${id} and g.id = d.design_project_id and g.project_id = ${p} and d.current_revision = 0 returning d.title`; if (!d) return { error: "A drawing with revisions stays on the list." };
+    await log(sql, p, me, "design.drawing", `removed the drawing ${d.title}`);
+  });
+}
+const drawing = async (sql: Parameters<Parameters<typeof onProject>[1]>[0], project: string, where: { id?: string; revision?: string }) => (await sql`select d.id, d.title, coalesce(r.revision_no, d.current_revision + 1) as no from design_deliverables d join design_projects g on g.id = d.design_project_id left join design_revisions r on r.deliverable_id = d.id and r.id = ${where.revision ?? null} where g.project_id = ${project} and (d.id = ${where.id ?? null} or r.id = ${where.revision ?? null})`)[0];
+export async function submitDrawing(code: string, id: string, _: FormState, f: FormData): Promise<FormState> {
+  const file = text(f, "file"), url = text(f, "url"), notes = text(f, "notes");
+  if (!file && !url) return { error: "Choose a file, or paste a link." }; if (!file && !/^https:\/\/\S+$/i.test(url)) return { fields: { url: "Paste the full link, starting with https://" } }; if (notes.length > 500) return { fields: { notes: tooLong(notes, 500)! } };
+  return onProject(code, async (sql, p, me) => {
+    const d = await drawing(sql, p, { id }); if (!d) return { error: "This drawing no longer exists." };
+    if (d.no > 1 && notes.length < 3) return { fields: { notes: "Say what changed, so the site and the client know." } };
+    await sql`select app.submit_drawing(${newId(f)}, ${id}, ${orNull(file)}, ${file ? null : url}, ${notes})`;
+    await log(sql, p, me, "design.drawing", `uploaded revision ${d.no} of ${d.title}`); return { ok: "Sent for checking." };
+  }, { form: f });
+}
+export async function checkDrawing(code: string, revision: string, ok: boolean, _: FormState, f: FormData): Promise<FormState> {
+  const note = text(f, "note"); if (!ok && note.length < 3) return { fields: { note: "Say what has to change." } }; if (note.length > 1000) return { fields: { note: tooLong(note, 1000)! } };
+  return onProject(code, async (sql, p, me) => {
+    const d = await drawing(sql, p, { revision }); if (!d) return { error: "This drawing no longer exists." };
+    await sql`select app.review_drawing(${revision}, ${ok}, ${note})`; await log(sql, p, me, "design.drawing", `${ok ? "checked" : "sent back"} revision ${d.no} of ${d.title}`); return { ok: ok ? "Marked as correct." : "Sent back." };
+  }, { form: f });
+}
+export async function clientAnswer(code: string, revision: string, ok: boolean, _: FormState, f: FormData): Promise<FormState> {
+  const name = text(f, "name"), on = text(f, "on"), note = text(f, "note"), fields: Record<string, string> = {};
+  if (name.length < 2) fields.name = "Enter the name on the client's side."; if (!isDate(on)) fields.on = "Enter the day the client answered."; if (!ok && note.length < 3) fields.note = "Write what the client wants changed."; else if (note.length > 1000) fields.note = tooLong(note, 1000)!;
+  if (Object.keys(fields).length) return { fields };
+  return onProject(code, async (sql, p, me) => {
+    const d = await drawing(sql, p, { revision }); if (!d) return { error: "This drawing no longer exists." };
+    await sql`select app.client_answer(${revision}, ${ok}, ${name}, ${on}, ${note})`; await log(sql, p, me, "design.drawing", `recorded that ${name} ${ok ? "approved" : "wants changes to"} revision ${d.no} of ${d.title}`); return { ok: ok ? "Approval recorded. The site can build from it." : "Changes recorded." };
+  }, { form: f });
 }

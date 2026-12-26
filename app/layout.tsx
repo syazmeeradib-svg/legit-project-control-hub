@@ -4,6 +4,7 @@ import "@fontsource-variable/hanken-grotesk/wght.css";
 import "@fontsource-variable/oswald/wght.css";
 import "./globals.css";
 import "../styles/costs.css";
+import "../styles/site.css";
 import "../styles/command.css";
 import { ServiceWorker } from "@/components/service-worker";
 

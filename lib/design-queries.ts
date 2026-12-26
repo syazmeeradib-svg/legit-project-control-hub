@@ -1,6 +1,6 @@
 import "server-only";
 import type { Tx } from "./db";
-import type { Designer, DesignRow, DesignStage } from "./domain";
+import type { Designer, DesignRow, DesignStage, Drawing } from "./domain";
 import { scoped, version } from "./queries";
 
 const rows = (sql: Tx, demo: boolean, code: string | null) => sql<DesignRow[]>`
@@ -40,3 +40,12 @@ export const getDesign = (code: string) => scoped(async (sql, demo) => {
     from employees e where e.is_active and e.is_demo = ${demo} and e.role_code in ('designer', 'design_lead', 'project_manager', 'management', 'admin') order by e.role_code not in ('designer', 'design_lead'), e.full_name`)];
   return { project, design: design ?? null, stages, team, today: today as string, version: (v?.version as string) ?? undefined };
 });
+
+/** Drawings with every revision, newest first. */
+export const getDrawings = (code: string) => scoped(async (sql, demo) => [...(await sql<Drawing[]>`
+  select d.id, d.title, d.drawing_no as no, d.area, t.name as stage, d.stage_code as "stageCode", d.kind, d.assignee_id as "assigneeId", e.full_name as assignee, d.due_date as due, d.requires_management_approval as "bossToo", d.status = 'cancelled' as cancelled, p.project_code as "projectCode", p.name as "projectName", ${version(sql, "d")} as version,
+    coalesce((select json_agg(json_build_object('id', r.id, 'no', r.revision_no, 'fileId', r.file_id, 'fileName', f.file_name, 'url', r.file_url, 'notes', r.notes, 'status', r.status, 'by', s.full_name, 'byId', r.submitted_by, 'at', to_char(r.submitted_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'answer', r.client_answer, 'client', r.client_name, 'clientOn', r.client_on, 'clientNote', r.client_note,
+      'reviews', coalesce((select json_agg(json_build_object('ok', w.decision = 'approved', 'level', w.level, 'by', b.full_name, 'note', w.comments) order by w.reviewed_at) from design_reviews w join employees b on b.id = w.reviewer_id where w.revision_id = r.id), '[]')) order by r.revision_no desc)
+      from design_revisions r join employees s on s.id = r.submitted_by left join project_documents f on f.id = r.file_id where r.deliverable_id = d.id), '[]') as revisions
+  from design_deliverables d join design_projects g on g.id = d.design_project_id join projects p on p.id = g.project_id join design_stage_types t on t.code = d.stage_code left join employees e on e.id = d.assignee_id
+  where p.project_code = ${code} and p.is_demo = ${demo} and d.status <> 'cancelled' order by t.sort, d.drawing_no nulls last, d.created_at`)]);

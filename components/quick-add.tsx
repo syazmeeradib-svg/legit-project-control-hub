@@ -8,7 +8,7 @@ import { WorkForm, type Person } from "./work-form";
 
 export type WorkOptions = { projects: { code: string; name: string; milestones: { id: string; title: string }[] }[]; people: Person[] };
 type Ask = { type?: WorkCategory; mine?: boolean };
-const TYPES: Record<string, WorkCategory> = { site: "site_issue", handover: "site_issue", design: "design", procurement: "procurement" };
+const TYPES: Record<string, WorkCategory> = { site: "site_issue", design: "design", procurement: "procurement" };
 const Add = createContext<((a: Ask) => void) | null>(null);
 /** Null for read-only accounts, so pages can leave the controls out. */
 export const useQuickAdd = () => useContext(Add);

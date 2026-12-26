@@ -2,13 +2,14 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { saveDesign, setStage } from "@/lib/design-actions";
-import { day, daysBetween, isRunning, load, loadKey, LOADS, WORK_STATUS, type Designer, type DesignRow, type DesignStage, type WorkRow } from "@/lib/domain";
+import { day, daysBetween, isRunning, load, loadKey, LOADS, WORK_STATUS, type Designer, type DesignRow, type DesignStage, type Drawing, type WorkRow } from "@/lib/domain";
 import type { FormState } from "@/lib/actions";
 import { Badge, Card, Due, Empty, Icon, PageHead, Progress } from "./ui";
 import { Donut, Meter } from "./ui/charts";
 import { ActionForm, Field, FormNote, safely, Submit, useAction, useReport } from "./ui/client";
 import { useUrlFilters } from "./ui/filters";
 import { Person } from "./ui/person";
+import { Drawings } from "./drawings";
 import { useQuickAdd } from "./quick-add";
 import { WorkTable } from "./work-table";
 
@@ -59,7 +60,7 @@ function Timeline({ rows, today }: { rows: DesignRow[]; today: string }) {
 }
 
 type Detail = { project: { code: string; name: string; clientName: string; start: string | null; target: string | null; open: boolean; drawingsUrl: string | null }; design: DesignRow | null; stages: DesignStage[]; team: { id: string; name: string; jobs: number; capacity: number }[]; today: string; version?: string };
-export function DesignDetail({ project: p, design: d, stages, team, today, version, lead, mine, items }: Detail & { lead: boolean; mine: boolean; items: WorkRow[] }) {
+export function DesignDetail({ project: p, design: d, stages, team, today, version, lead, mine, items, drawings, me }: Detail & { lead: boolean; mine: boolean; items: WorkRow[]; drawings: Drawing[]; me: { id: string; edit: boolean; check: boolean; boss: boolean } }) {
   const report = useReport(), [busy, start] = useTransition(), [edit, setEdit] = useState(false), add = useQuickAdd(), can = p.open && (lead || mine) && !!add;
   const run = (stage: DesignStage, change: Parameters<typeof setStage>[2], msg: string, back?: Parameters<typeof setStage>[2]) => start(async () => report(await safely(() => setStage(p.code, stage.code, change)), msg, back && (() => run(stage, back, `${stage.name} is back as it was.`))));
   const now = d?.stageCode;
@@ -72,6 +73,7 @@ export function DesignDetail({ project: p, design: d, stages, team, today, versi
           {!s.inScope ? <span /> : can ? <select className="pick" aria-label={`Status of ${s.name}`} value={s.status} disabled={busy} onChange={(e) => run(s, { status: e.target.value }, `${s.name} is now ${WORK_STATUS[e.target.value as keyof typeof WORK_STATUS].toLowerCase()}.`, { status: s.status })}>{Object.entries(WORK_STATUS).filter(([k]) => k !== "cancelled").map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select> : <Badge tone={s.status === "completed" ? "done" : s.status === "in_progress" ? "progress" : "idle"}>{WORK_STATUS[s.status]}</Badge>}
           {can && lead && s.code !== "sign_off" && open ? <button type="button" className="link" disabled={busy} onClick={() => run(s, { inScope: !s.inScope }, s.inScope ? `${s.name} is left out of this project.` : `${s.name} is back in scope.`, { inScope: s.inScope })}>{s.inScope ? "Not needed" : "Add back"}</button> : late ? <Badge tone="critical">Late</Badge> : <span />}</li>; })}</ol></Card>
         : lead && p.open ? <Card title="Set up the design"><p className="mute" style={{ marginBottom: "1rem" }}>Creates the design stages and gives each one a due date between the two dates below.</p><DesignForm p={p} team={team} /></Card> : <Card><Empty icon="design" title="The design is not set up yet"><p>A project manager or the design lead sets it up here.</p></Empty></Card>}
+      {d && <Drawings code={p.code} rows={drawings} stages={stages.filter((s) => s.inScope && s.code !== "sign_off")} team={team} today={today} me={{ ...me, lead, mine }} open={p.open} />}
       <Card title="Design items"><WorkTable rows={items} today={today} type="design" /></Card></div>
       {d && <div className="stack"><Card title="Lead and dates" action={can && lead && !edit && <button type="button" className="btn sm" onClick={() => setEdit(true)}>Change</button>}>{edit ? <DesignForm p={p} team={team} d={d} version={version} onDone={() => setEdit(false)} /> : <dl className="facts"><div><dt>Lead designer</dt><dd>{d.lead ?? "Not assigned"}</dd></div><div><dt>Start</dt><dd>{day(d.start)}</dd></div><div><dt>Due</dt><dd>{day(d.due)}</dd></div><div><dt>Project target</dt><dd>{day(p.target)}</dd></div></dl>}</Card></div>}</div>
   </>;

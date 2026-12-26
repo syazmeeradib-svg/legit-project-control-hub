@@ -72,16 +72,16 @@ const Leave = createContext<(() => void) | null>(null);
 export const useLeave = (close: () => void) => useContext(Leave) ?? close;
 /** Closes on Esc, the close button, or a press that starts and ends outside. If a form inside was changed, it asks before the text is lost. */
 export function Dialog({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null), id = useId(), outside = useRef(false), typed = useRef(false), [ask, setAsk] = useState(false);
-  useEffect(() => { const d = ref.current; typed.current = false; setAsk(false); if (open && !d?.open) d?.showModal(); if (!open && d?.open) d.close(); }, [open]);
-  const leave = () => { if (typed.current) setAsk(true); else onClose(); };
+  const ref = useRef<HTMLDialogElement>(null), id = useId(), outside = useRef(false), typed = useRef<Element | null>(null), [ask, setAsk] = useState(false);
+  useEffect(() => { const d = ref.current; typed.current = null; setAsk(false); if (open && !d?.open) d?.showModal(); if (!open && d?.open) d.close(); }, [open]);
+  const leave = () => { if (typed.current?.isConnected /* a saved form is gone, even when the dialog stays */) setAsk(true); else onClose(); };
   return (
-    <dialog ref={ref} aria-labelledby={id} onClose={() => open && onClose() /* arrives late: must not close a dialog that opened next */}
+    <dialog ref={ref} aria-labelledby={id} onClose={(e) => open && e.target === ref.current && onClose() /* arrives late, and React also sends the close of a dialog inside this one */}
       onKeyDown={(e) => { if (e.key !== "Escape") return; e.stopPropagation(); e.preventDefault(); leave(); }} onCancel={(e) => { if (e.target !== ref.current) return; e.preventDefault(); leave(); }}
-      onInput={(e) => { if ((e.target as Element).closest("form[method=post]")) typed.current = true; }}
+      onInput={(e) => { typed.current = (e.target as Element).closest("form[method=post]") ?? typed.current; }}
       onPointerDown={(e) => { outside.current = e.target === ref.current; }} onClick={(e) => { if (e.target === ref.current && outside.current) leave(); }}>
       {open && <Leave value={leave}><div className="dlg"><div className="between"><h2 id={id}>{title}</h2><button type="button" className="icon" aria-label="Close" onClick={leave}><Icon n="close" /></button></div>{children}</div>
-        {ask && <Confirm open title="Discard what you typed?" body="It has not been saved." action="Discard" keep="Keep editing" onClose={() => setAsk(false)} onYes={() => { typed.current = false; onClose(); }} />}</Leave>}
+        {ask && <Confirm open title="Discard what you typed?" body="It has not been saved." action="Discard" keep="Keep editing" onClose={() => setAsk(false)} onYes={() => { typed.current = null; onClose(); }} />}</Leave>}
     </dialog>
   );
 }
@@ -99,25 +99,6 @@ export function Tabs({ tabs }: { tabs: { id: string; label: string; body: ReactN
         {tabs.map((t) => <button key={t.id} type="button" id={base + t.id} role="tab" aria-selected={on === t.id} aria-controls={`${base + t.id}p`} tabIndex={on === t.id ? 0 : -1} onClick={() => set(t.id)}>{t.label}</button>)}
       </div>
       {tabs.map((t) => <div key={t.id} role="tabpanel" id={`${base + t.id}p`} aria-labelledby={base + t.id} hidden={on !== t.id}>{t.body}</div>)}
-    </div>
-  );
-}
-/** Picks and checks files, camera included on phones. The caller decides where they go. */
-export function FileDrop({ accept = ".pdf,.jpg,.jpeg,.png,.dwg", maxMb = 25, onFiles }: { accept?: string; maxMb?: number; onFiles?: (f: File[]) => void }) {
-  const [files, setFiles] = useState<File[]>([]), [error, setError] = useState(""), [over, setOver] = useState(false);
-  const take = (list: FileList | null) => {
-    const all = [...(list ?? [])], ok = all.filter((f) => f.size <= maxMb * 1048576 && accept.split(",").some((x) => f.name.toLowerCase().endsWith(x)));
-    setError(ok.length < all.length ? `Some files were skipped. Use ${accept.replaceAll(".", "").replaceAll(",", ", ").toUpperCase()} up to ${maxMb} MB.` : "");
-    setFiles(ok); onFiles?.(ok);
-  };
-  return (
-    <div className="stack" style={{ gap: ".5rem" }}>
-      <label className={`drop${over ? " over" : ""}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); take(e.dataTransfer.files); }}>
-        <Icon n="upload" s={26} /><b>Choose files or take a photo</b><span className="cap">{accept.replaceAll(".", "").replaceAll(",", ", ").toUpperCase()}, up to {maxMb} MB each</span>
-        <input type="file" multiple accept={accept} className="sr" onChange={(e) => take(e.target.files)} />
-      </label>
-      {error && <p className="note t-critical" role="alert">{error}</p>}
-      {files.map((f) => <p key={f.name} className="row cap"><Icon n="docs" s={16} />{f.name}, {(f.size / 1048576).toFixed(1)} MB</p>)}
     </div>
   );
 }

@@ -14,11 +14,11 @@ import { tryAs } from "@/lib/purchase-actions";
 
 export const NAV: [href: string, label: string, icon: IconName][] = [
   ["/", "Dashboard", "home"], ["/my", "My Work", "work"], ["/projects", "Projects", "projects"], ["/design", "Design Management", "design"], ["/procurement", "Procurement", "box"], ["/site", "Site Management", "site"],
-  ["/costs", "Costs", "costs"], ["/payments", "Client Payments", "payment"], ["/handover", "Handover & Defects", "handover"], ["/documents", "Documents", "docs"], ["/reports", "Reports", "reports"], ["/notifications", "Notifications", "bell"], ["/settings", "Settings", "settings"],
+  ["/costs", "Costs", "costs"], ["/payments", "Client Payments", "payment"], ["/documents", "Documents", "docs"], ["/reports", "Reports", "reports"], ["/notifications", "Notifications", "bell"], ["/settings", "Settings", "settings"],
 ];
 const NAMES: Record<string, string> = { ...Object.fromEntries(NAV.map(([h, l]) => [h.slice(1), l])), new: "New project", edit: "Edit", work: "Work items", suppliers: "Suppliers", "design-system": "Design system" };
 /** Orders have no short code in their address, so the breadcrumb says what the page is. */
-const crumb = (parts: string[], i: number) => parts[0] === "procurement" && i > 0 ? { new: "New request", edit: "Edit", suppliers: "Suppliers", requests: "Requests" }[parts[i]] ?? (parts[1] === "requests" ? "Request" : "Order") : NAMES[parts[i]] ?? decodeURIComponent(parts[i]);
+const crumb = (parts: string[], i: number) => parts[0] === "procurement" && i > 0 ? { new: "New request", edit: "Edit", suppliers: "Suppliers", requests: "Requests" }[parts[i]] ?? (parts[1] === "requests" ? "Request" : "Order") : parts[0] === "projects" && parts[i] === "site" ? "Site" : NAMES[parts[i]] ?? decodeURIComponent(parts[i]);
 
 function useDismiss(open: boolean, close: () => void) {
   const ref = useRef<HTMLDivElement>(null);

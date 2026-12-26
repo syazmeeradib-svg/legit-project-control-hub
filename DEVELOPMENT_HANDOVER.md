@@ -4,18 +4,34 @@ Updated 27 December 2026. `main` is the released version and deploys by itself w
 This file is public. Details of the live database and security notes are in `docs/internal/`, which stays out of Git.
 
 ## Status
-Everything below is released on `main` as of 27 December 2026. Migrations 0008 to 0012 are on the live database. After the release the live structure was compared with the tested copy: identical, with earlier records unchanged. Waves 3 to 6 of the [product plan](docs/PRODUCT-PLAN.md) are not built.
+Everything below is released on `main` as of 27 December 2026. Migrations up to 0014 are on the live database. After the release the live structure was compared with the tested copy: identical, with earlier records unchanged. Waves 4 to 6 of the [product plan](docs/PRODUCT-PLAN.md) are not built.
 
-**Wave 2, purchase approval, is on `develop` and not released.** It needs migration 0013 on the live database before `main` is pushed.
+## Wave 3: site and files
+- **Files** are kept in the database in 512 KB parts, private to signed-in staff. A file can be up to 10 MB, all files together 300 MB. Photos are made smaller on the phone first, which also removes the GPS position. No paid storage is used.
+- **Contractor schedule**: one row per trade, seven steps from site walk to handover, on one calendar with the programme.
+- **Checklists** before work starts and before the keys go to the client. Each line can be changed or marked as not needed.
+- **Defects** with photos. Closing needs a photo taken after the fix. They can still be recorded after a project is finished.
+- **Handover**: one record per project, on its site page. The separate menu item is gone; old links open the new place.
+- **Drawing register**: upload, revision, internal check, Boss if asked, then the client's answer. The site page lists only what the client approved.
+- Files also on work items, client changes and supplier quotations.
+- `db/demo-site.sql` adds fictional records and illustrations to the demo set.
 
-## Wave 2: purchase approval (not released)
+**To go back**: deploy the previous version and leave the database as it is. 0014 adds only, and the previous version was run against it. Files uploaded in the meantime stay in the database but cannot be seen from the old version.
+
+| Check on 27 December 2026 | Result |
+|---|---|
+| Database rules | 92 of 92 |
+| Browser: main, costs, approval, design, site | 67, 26, 21, 17 and 20, all passed |
+| The same browser checks on Cloudflare's local runtime | All passed |
+| Upgrade of a filled 0013 database | Only two permission rows added. Structure identical to a new install |
+
+## Wave 2: purchase approval
 - Request, quotations side by side, recommendation, Finance review, Boss approval, purchase order, returns. The rules are in [Architecture](docs/ARCHITECTURE.md).
 - Three roles: Procurement, Project coordinator, Finance. Settings has a page for who approves, the days the Boss is away and the small-purchase limit.
 - Ordering without a request is gone. Orders made before stay as they are. A draft order from the old version can only be deleted.
 - An administrator can try each step in the demo set as the person who does it, from the demo bar.
 - `db/demo-approval.sql` adds fictional requests at each step and removes the one old demo draft order.
 
-**To release**: back up, apply 0013, load `db/demo-approval.sql` if the demo set is there, push `main`.
 **To go back**: deploy the previous version and leave the database as it is. It was run on the 0013 database: its pages open and read correctly, but it cannot issue an order there.
 
 | Check on 27 December 2026 | Result |
@@ -102,14 +118,16 @@ Not tested: a real iPhone, Safari and the office TV.
 
 ## Outstanding
 - Supplier bills, subcontractor claims and retention do not exist yet. "Committed" is the nearest figure.
-- Quotations are typed in. The supplier's PDF can be attached once file storage exists.
 - A reversed client change cannot be brought back. Add a new change request instead.
-- Drawings and photos are links. There is no file storage.
+- File storage is small on purpose (300 MB). Real projects with many photos need paid storage; `project_documents.storage_provider` marks where each file is, so files can move one by one.
+- The seven steps of a new contractor share the given days by an estimate. Every date can be changed.
+- The readiness and handover lists are a first proposal and should be checked by a project manager.
+- The defect liability date is typed per project from its contract.
 - Open security and backup tasks are listed in `docs/internal/SECURITY-NOTES.md`, outside Git.
 - Demo dates age. Reload the demo data shortly before a presentation.
 
 No known defect is open from the review.
 
 ## Next, in order
-1. Release wave 2, then name the real Finance, Boss, coordinator and purchasing people in Settings, Team.
-2. Wave 3 starts with file storage, because photos, drawings and quotations all need it.
+1. Name the real Finance, Boss, coordinator and purchasing people in Settings, Team.
+2. Run two or three real projects through purchasing, site and drawings before wave 4, sales and money.

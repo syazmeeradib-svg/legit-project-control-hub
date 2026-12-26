@@ -78,3 +78,17 @@ open                                      review     approval            approve
 - Every working role can view and update projects. `viewer` is read-only. Only admin manages accounts.
 - The audit history is written by triggers. The app role can read it but cannot change it.
 - The PWA caches only interface files. Project data is never kept on the device, so the app needs a connection.
+
+## Site and files, added by 0014
+```
+Contractor: site walk -> measurement -> fabrication -> delivery -> installation -> inspection -> handover
+Defect:     to fix -> fixed -> checked and closed (needs a photo after the fix) | not a defect (needs a reason)
+Drawing:    revision -> internal check -> Boss, if asked -> client's answer -> the site builds from it
+```
+- **Steps finish in order.** A step the job does not have is marked as not needed. A contractor with open defects cannot hand over.
+- **A handover** needs every check done and no major defect. Minor defects may stay open and are counted on the record. Reopening needs a reason.
+- **Statuses of defects, handovers and drawings move only through database functions.** The app has no right to write them directly.
+- **Nobody checks a drawing they uploaded.** An old revision stays visible, and the site keeps the last one the client approved until a newer one is approved.
+- **Files**: a row in `project_documents` first (rules, size, space), then parts in `file_parts` through `/api/files/[id]`. Sending a part again changes nothing, so a weak signal can retry. The first bytes must match the file type.
+- **Who sees files**: signed-in staff. Quotation files and the contract and payment folders only people who may see costs, and whoever added them.
+- **Removing a file** deletes its content and keeps who removed it. Drawing revisions, photos of closed defects and files of a signed handover stay.

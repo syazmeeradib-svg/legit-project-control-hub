@@ -217,7 +217,7 @@ export type RequestRow = {
   taskId: string | null; requestedBy: string; requestedById: string; approvedBy: string | null; approvedFor: string | null; lastNote: string | null; lastNoteBy: string | null; orderId: string | null; waits: boolean; quotes: number; supplier: string | null; amount: number | null;
 };
 export type RequestLine = { id: string; description: string; qty: number; unit: string; budgetLineId: string | null };
-export type Quote = { id: string; supplierId: string; supplier: string; ref: string | null; on: string | null; deliver: string | null; terms: string | null; note: string | null; version: string; total: number; prices: Record<string, { price: number; tax: number }> };
+export type Quote = { id: string; supplierId: string; supplier: string; ref: string | null; on: string | null; deliver: string | null; terms: string | null; note: string | null; version: string; total: number; prices: Record<string, { price: number; tax: number }>; files: { id: string; name: string }[] };
 export const DECISIONS = { recommended: "Recommended", reviewed: "Reviewed", approved: "Approved", sent_back: "Sent back", rejected: "Not approved", taken_back: "Taken back", cancelled: "Cancelled", ordered: "Ordered" } as const;
 export type Decision = { id: string; action: keyof typeof DECISIONS; by: string; for: string | null; note: string | null; amount: number | null; at: string };
 export type RequestDetail = RequestRow & {
@@ -234,3 +234,44 @@ export function compareQuotes(quotes: Pick<Quote, "id" | "total" | "supplier">[]
   const low = quotes.reduce((a, q) => (q.total < a.total ? q : a), pick), more = sen(pick.total - low.total);
   return { count: quotes.length, more, text: quotes.length === 1 ? "Only one quotation" : more > 0 ? `${rm(more)} more than the lowest, ${low.supplier}` : `Lowest of ${quotes.length} quotations`, low: low.supplier };
 }
+
+// Site and files ---------------------------------------------------------------------------------------
+export const STEPS = { site_walk: "Site walk", measurement: "Measurement", fabrication: "Fabrication", delivery: "Delivery", installation: "Installation", inspection: "Inspection", handover: "Handover" } as const;
+export type Step = keyof typeof STEPS;
+export type StepRow = { id: string; step: Step; inScope: boolean; start: string | null; due: string | null; done: string | null; by: string | null };
+export type Contractor = { id: string; projectCode: string; projectName: string; projectStatus: Status; target: string | null; trade: string; supplierId: string | null; supplier: string | null; phone: string | null; contact: string | null; note: string | null; defects: number; version: string; stepsVersion: string; steps: StepRow[] };
+/** Where one contractor stands. Everything is worked out from the dates and ticks. */
+export function contractorState(c: Pick<Contractor, "steps">, today: string) {
+  const steps = c.steps.filter((s) => s.inScope), next = steps.find((s) => !s.done) ?? null, late = steps.find((s) => !s.done && s.due && s.due < today) ?? null, begun = !!next?.start && next.start <= today;
+  const [label, tone]: [string, Tone] = !next ? ["Finished", "done"] : late ? [`${STEPS[late.step]} late`, "critical"] : !next.due ? ["No date yet", "idle"] : begun || (!next.start && next.due === today) ? [`${STEPS[next.step]} now`, "progress"] : [`${STEPS[next.step]} next`, "idle"];
+  const dates = steps.flatMap((s) => [s.start, s.due, s.done]).filter((d): d is string => !!d).sort();
+  return { next, late: !!late, onSite: !!next && ["installation", "inspection"].includes(next.step) && begun, label, tone, from: dates[0] ?? null, to: dates.at(-1) ?? null, done: steps.filter((s) => s.done).length, of: steps.length };
+}
+export const DEFECT_STATES = { open: ["To fix", "critical"], fixed: ["Fixed, to check", "pending"], closed: ["Closed", "done"], cancelled: ["Not a defect", "idle"] } as const satisfies Record<string, readonly [string, Tone]>;
+export type Photo = { id: string; phase: "before" | "after" | null; name: string; byId: string };
+export type Defect = {
+  id: string; no: number; title: string; place: string | null; detail: string | null; major: boolean; foundBy: "us" | "client"; contractorId: string | null; contractor: string | null; taskId: string | null; task: string | null; due: string | null; status: keyof typeof DEFECT_STATES;
+  raisedBy: string; raisedOn: string; fixedBy: string | null; fixedOn: string | null; closedBy: string | null; closedOn: string | null; note: string | null; noteBy: string | null; projectCode: string; projectName: string; location: string; photos: Photo[]; version: string;
+};
+export const isOpenDefect = (d: Pick<Defect, "status">) => d.status === "open" || d.status === "fixed";
+export type Check = { id: string; list: "start" | "handover"; label: string; state: "open" | "ready" | "not_needed"; note: string | null; by: string | null; at: string | null };
+export type Handover = { planned: string | null; until: string | null; note: string | null; signedOn: string | null; receivedBy: string | null; signedBy: string | null; minorOpen: number | null; version: string };
+export const FOLDERS = { client_information: "Client information", quotation_contract: "Quotation and contract", design_drawings: "Drawings", boq_specifications: "BOQ and specifications", material_selection: "Material selection", procurement: "Procurement", site_reports: "Site reports and photos", payment_documents: "Payment documents", variation_orders: "Client changes", inspection_reports: "Inspection reports", handover: "Handover", warranty: "Warranty" } as const;
+export type Folder = keyof typeof FOLDERS;
+export const PRIVATE_FOLDERS: Folder[] = ["quotation_contract", "payment_documents"];
+export type FileRow = { id: string; title: string; name: string; mime: string; size: number; folder: Folder; by: string; byId: string; at: string; projectCode: string; projectName: string; about: string | null };
+export const fileSize = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+export const DRAWING_KINDS = { drawing_2d: "2D drawing", model_3d: "3D model", render_3d: "3D render", board: "Board", document: "Document" } as const;
+export type Revision = { id: string; no: number; fileId: string | null; fileName: string | null; url: string | null; notes: string | null; status: "pending_design_review" | "pending_management" | "approved" | "changes_requested"; by: string; byId: string; at: string; reviews: { ok: boolean; level: "design" | "management"; by: string; note: string | null }[]; answer: "approved" | "changes" | null; client: string | null; clientOn: string | null; clientNote: string | null };
+export type Drawing = { id: string; title: string; no: string | null; area: string | null; stage: string; stageCode: string; kind: keyof typeof DRAWING_KINDS; assigneeId: string | null; assignee: string | null; due: string | null; bossToo: boolean; cancelled: boolean; projectCode: string; projectName: string; version: string; revisions: Revision[] };
+/** One status for the whole route: draw, check inside the company, show the client, build. */
+export function drawingState(d: Pick<Drawing, "revisions">): { key: "draw" | "check" | "boss" | "fix" | "client" | "redo" | "build"; label: string; tone: Tone } {
+  const r = d.revisions[0]; if (!r) return { key: "draw", label: "Not uploaded yet", tone: "idle" };
+  if (r.status === "pending_design_review") return { key: "check", label: "To check", tone: "pending" };
+  if (r.status === "pending_management") return { key: "boss", label: "With the Boss", tone: "pending" };
+  if (r.status === "changes_requested") return { key: "fix", label: "Needs changes", tone: "critical" };
+  return r.answer === "approved" ? { key: "build", label: "Approved to build", tone: "done" } : r.answer === "changes" ? { key: "redo", label: "Client wants changes", tone: "critical" } : { key: "client", label: "With the client", tone: "progress" };
+}
+/** The newest revision the client approved. The site builds from this one even while a newer one is being drawn. */
+export const buildRevision = (d: Pick<Drawing, "revisions">) => d.revisions.find((r) => r.answer === "approved") ?? null;

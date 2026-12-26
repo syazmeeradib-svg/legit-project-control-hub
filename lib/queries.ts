@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { asUser, ownerSql, type Tx } from "./db";
 import { isDemoWorkspace, requireUser } from "./auth";
-import { day, daysBetween, isDated, rm, STAGES, when, type ActivityRow, type AlertRow, type Cause, type Company, type DashboardData, type NoticeRow, type PaymentRow, type Phase, type ProjectRow, type WorkCategory, type WorkRow } from "./domain";
+import { day, daysBetween, isDated, rm, STAGES, STEPS, when, type ActivityRow, type AlertRow, type Cause, type Company, type DashboardData, type NoticeRow, type PaymentRow, type Phase, type ProjectRow, type WorkCategory, type WorkRow } from "./domain";
 
 /** The company this installation belongs to. Read before sign-in too, for the name on the login page. */
 export const getCompany = cache(async (): Promise<Company> => {
@@ -79,7 +79,11 @@ export const getDashboard = () => scoped(async (sql, demo): Promise<DashboardDat
 
   const waits = [...(await sql<{ id: string; title: string; projectName: string; status: string; needed: string | null }[]>`select r.id, r.title, p.name as "projectName", r.status, r.needed_by as needed from purchase_requests r join projects p on p.id = r.project_id where r.id in (select app.purchase_inbox(${demo})) order by r.needed_by nulls last`)];
 
-  const late = (d: string | null) => !!d && d < today;
+  const steps = [...(await sql<{ id: string; trade: string; step: keyof typeof STEPS; due: string; code: string; name: string }[]>`select distinct on (c.id) c.id, c.trade, x.step, x.due_on as due, p.project_code as code, p.name from contractor_dates x join site_contractors c on c.id = x.contractor_id join projects p on p.id = x.project_id
+    where p.is_demo = ${demo} and p.status = 'active' and x.in_scope and x.done_on is null and x.due_on < ${today} order by c.id, x.sort`)];
+  const defects = [...(await sql<{ id: string; title: string; major: boolean; status: string; due: string | null; code: string; name: string }[]>`select d.id, d.title, d.major, d.status, d.due_on as due, p.project_code as code, p.name from defects d join projects p on p.id = d.project_id where p.is_demo = ${demo} and p.status <> 'cancelled' and d.status in ('open', 'fixed') order by d.major desc, d.due_on nulls last`)];
+
+  const late = (d: string | null) => !!d && d < today, badDefect = (d: (typeof defects)[number]) => d.major || (d.status === "open" && late(d.due));
   const activeProjects = list.filter((p) => p.status === "active");
   const of = (c: WorkCategory) => open.filter((w) => w.category === c);
   // Money stays owed after a project is finished or put on hold, so only cancelled projects drop out.
@@ -94,6 +98,8 @@ export const getDashboard = () => scoped(async (sql, demo): Promise<DashboardDat
     ...waits.map((r): AlertRow => ({ key: `q${r.id}`, tone: late(r.needed) ? "critical" : "pending", kind: { open: "Quotations needed", review: "For your review", approval: "For your approval" }[r.status] ?? "Ready to order", text: `${r.title}, ${r.projectName}`, href: `/procurement/requests/${r.id}` })),
     ...lateOrders.map((o): AlertRow => ({ key: `o${o.id}`, tone: "critical", kind: "Delivery late", text: `${o.no} from ${o.supplier}, ${o.projectName}, expected ${day(o.expected, false)}`, href: `/procurement/${o.id}` })),
     ...of("procurement").filter((w) => late(w.due) && !ordered.has(w.id)).map((w): AlertRow => ({ key: `p${w.id}`, tone: "critical", kind: "Material late", text: `${w.title}, ${w.projectName}`, href: `/projects/${w.projectCode}#work` })),
+    ...steps.map((c): AlertRow => ({ key: `k${c.id}`, tone: "critical", kind: "Contractor late", text: `${c.trade}, ${STEPS[c.step].toLowerCase()} was due ${day(c.due, false)}, ${c.name}`, href: `/projects/${c.code}/site#${c.id}` })),
+    ...defects.filter(badDefect).map((d): AlertRow => ({ key: `f${d.id}`, tone: "critical", kind: d.major ? "Major defect" : "Defect late", text: `${d.title}, ${d.name}`, href: `/projects/${d.code}/site?defect=${d.id}#defects` })),
     ...of("client_approval").map((w): AlertRow => ({ key: `c${w.id}`, tone: "pending", kind: "Client approval", text: `${w.title}, ${w.projectName}`, href: `/projects/${w.projectCode}#work` })),
     ...of("site_issue").map((w): AlertRow => ({ key: `s${w.id}`, tone: late(w.due) ? "critical" : "pending", kind: "Site issue", text: `${w.title}, ${w.projectName}`, href: `/projects/${w.projectCode}#work` })),
     ...open.filter((w) => late(w.due) && (w.category === "task" || w.category === "design")).map((w): AlertRow => ({ key: `t${w.id}`, tone: "critical", kind: "Overdue task", text: `${w.title}, ${w.projectName}`, href: `/projects/${w.projectCode}#work` })),
@@ -106,7 +112,8 @@ export const getDashboard = () => scoped(async (sql, demo): Promise<DashboardDat
   const sum = (xs: number[]) => Math.round(xs.reduce((a, b) => a + b, 0) * 100) / 100;
   return {
     today, attention: [
-      { label: "Site issues", n: of("site_issue").length, href: "/site", hot: of("site_issue").some((w) => w.priority === "urgent" || late(w.due)) },
+      { label: "Site issues", n: of("site_issue").length, href: "/site?tab=issues", hot: of("site_issue").some((w) => w.priority === "urgent" || late(w.due)) },
+      { label: "Open defects", n: defects.length, href: "/site?tab=defects", hot: defects.some(badDefect) },
       { label: "Design items", n: of("design").length, href: "/design?tab=items", hot: of("design").some((w) => late(w.due)) },
       { label: "Purchases waiting for you", n: waits.length, href: "/procurement?show=mine", hot: waits.some((r) => late(r.needed)) },
       { label: "Late deliveries", n: lateOrders.length, href: "/procurement?tab=orders", hot: lateOrders.length > 0 },

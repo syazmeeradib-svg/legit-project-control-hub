@@ -7,4 +7,5 @@ else { await sql.unsafe(readFileSync("db/demo-data.sql", "utf8")); console.log("
 await sql.unsafe(readFileSync("db/demo-costs.sql", "utf8")); // adds nothing if already there
 await sql.unsafe(readFileSync("db/demo-design.sql", "utf8"));
 await sql.unsafe(readFileSync("db/demo-approval.sql", "utf8"));
+await sql.unsafe(readFileSync("db/demo-site.sql", "utf8"));
 await sql.end();
