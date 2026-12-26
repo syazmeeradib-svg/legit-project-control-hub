@@ -10,7 +10,6 @@
   "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "8dc6ac63e95c4449a56c92934310b4c2", "localConnectionString": "postgres://unused:unused@localhost:5432/unused" }],
   // Run next to the database: Supabase id-cos is in Singapore, and one page makes several queries.
   "placement": { "region": "aws:ap-southeast-1" },
-  // Sign-in hashes passwords, which needs more than the 10 ms the free plan allows.
-  "limits": { "cpu_ms": 1000 },
+  // Trial on the Free plan (10 ms of CPU per request). Before staff use it: move to Workers Paid and add "limits": { "cpu_ms": 1000 }.
   "observability": { "enabled": true }
 }
