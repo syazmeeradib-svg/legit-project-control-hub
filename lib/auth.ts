@@ -16,7 +16,7 @@ let dummy: Promise<string> | undefined;
 
 export type SessionUser = {
   id: string; name: string; email: string; role: string; roleName: string; jobTitle: string | null;
-  department: string | null; mustChange: boolean; canEdit: boolean; isAdmin: boolean; canSeeCost: boolean; canBuy: boolean; canLeadDesign: boolean; canDesign: boolean; canReview: boolean; canCheckDrawings: boolean; canPassDrawings: boolean; canApprove: boolean; canCover: boolean; acting: string | null; phone: string | null; pic: string | null;
+  department: string | null; mustChange: boolean; canEdit: boolean; isAdmin: boolean; canSeeCost: boolean; canBuy: boolean; canLeadDesign: boolean; canDesign: boolean; canReview: boolean; canCheckDrawings: boolean; canPassDrawings: boolean; canApprove: boolean; canCover: boolean; canSell: boolean; canSeeQuotes: boolean; canApproveQuotes: boolean; acting: string | null; phone: string | null; pic: string | null;
 };
 
 export async function signIn(email: string, password: string): Promise<{ error: string } | { ok: true }> {
@@ -56,7 +56,10 @@ const columns = (sql: ReturnType<typeof ownerSql>) => sql` e.id, e.full_name as 
       exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'design.review') as "canCheckDrawings",
       exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'design.approve') as "canPassDrawings",
       exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'purchase.approve') as "canApprove",
-      exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'purchase.cover') as "canCover", e.phone, e.avatar as pic`;
+      exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'purchase.cover') as "canCover",
+      exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'sales.manage') as "canSell",
+      e.role_code <> 'viewer' and (coalesce(d.name in ('Accounts','Admin & Purchasing'), false) or exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code in ('sales.manage','cost.view'))) as "canSeeQuotes",
+      exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'sales.approve') as "canApproveQuotes", e.phone, e.avatar as pic`;
 export const currentUser = cache(async (): Promise<SessionUser | null> => {
   const jar = await cookies(), token = jar.get(COOKIE)?.value;
   if (!token) return null;

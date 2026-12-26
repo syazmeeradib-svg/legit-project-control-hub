@@ -21,10 +21,10 @@ export class Refused extends Error {}
 
 /** The person saving and the workspace they save into. Pass the form: when it carries a `workspace` field ("live" or "demo", see
  *  getFormOptions), a save from a tab that was opened in the other workspace is refused. */
-export async function editor(f?: FormData, need: "edit" | "buy" = "edit") {
+export async function editor(f?: FormData, need: "edit" | "buy" | "sell" = "edit") {
   const user = await auth.currentUser();
   if (!user || user.mustChange) throw new SignedOut();
-  if (need === "buy" ? !user.canBuy : !user.canEdit) throw new Refused(need === "buy" ? "Your account cannot change budgets or orders." : "Your account is read-only.");
+  if (need === "buy" ? !user.canBuy : need === "sell" ? !user.canSell : !user.canEdit) throw new Refused(need === "buy" ? "Your account cannot change budgets or orders." : need === "sell" ? "Your account cannot prepare quotations." : "Your account is read-only.");
   const demo = await auth.isDemoWorkspace(), from = f ? text(f, "workspace") : "";
   if (from && (from === "demo") !== demo) {
     const [here, now] = demo ? ["live data", "demo data"] : ["demo data", "live data"];
@@ -71,4 +71,28 @@ export async function onProject(code: string, run: (sql: Tx, projectId: string, 
     revalidatePath("/", "layout");
     return r ?? { ok: "Saved." };
   } catch (e) { return explain(e); }
+}
+
+/** The client chosen in a form, or a new one from the name typed there. */
+export async function clientOf(sql: Tx, f: FormData, me: string, demo: boolean) {
+  const id = text(f, "client"); if (id !== "new") return id;
+  const [c] = await sql`insert into clients (client_code, name, phone, created_by, is_demo) values (app.next_code('CL'), ${text(f, "clientName")}, ${orNull(text(f, "clientPhone"))}, ${me}, ${demo}) returning id`;
+  return c.id as string;
+}
+export function clientProblems(f: FormData, fields: Record<string, string>) {
+  const id = text(f, "client"), name = text(f, "clientName");
+  if (id === "new" ? name.length < 2 : !isUuid(id)) fields[id === "new" ? "clientName" : "client"] = "Choose a client or enter a new one.";
+  else if (id === "new") for (const [k, max] of [["clientName", 160], ["clientPhone", SHORT]] as const) { const m = tooLong(text(f, k), max); if (m) fields[k] = m; }
+}
+const PROGRAMME: [string, number][] = [["Design approval", 25], ["Procurement", 15], ["Site works", 30], ["Installation", 20], ["Handover", 10]];
+const PAYMENTS: [string, number][] = [["40% deposit", 40], ["30% before installation", 30], ["25% substantial completion", 25], ["5% final balance", 5]];
+export async function addProgramme(sql: Tx, projectId: string, target: string, me: string) {
+  for (const [i, [title, weight]] of PROGRAMME.entries())
+    await sql`insert into project_milestones (project_id, title, sort, weight, due_date, created_by) values (${projectId}, ${title}, ${i}, ${weight}, ${i === PROGRAMME.length - 1 ? target : null}, ${me})`;
+}
+/** The last stage takes the remainder so the four always add up to the contract value. */
+export async function addPaymentPlan(sql: Tx, projectId: string, value: string, me: string, quoteId: string | null = null) {
+  for (const [i, [title, pct]] of PAYMENTS.entries())
+    await sql`insert into project_milestones (project_id, kind, title, sort, amount_due, amount_received, created_by, quote_id)
+      values (${projectId}, 'payment', ${title}, ${i}, round(${value}::numeric * ${pct} / 100, 2) ${i < 3 ? sql`` : sql`+ ${value}::numeric - (select sum(round(${value}::numeric * x / 100, 2)) from unnest(array[40, 30, 25, 5]) x)`}, 0, ${me}, ${quoteId})`;
 }

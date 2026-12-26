@@ -92,3 +92,18 @@ Drawing:    revision -> internal check -> Boss, if asked -> client's answer -> t
 - **Files**: a row in `project_documents` first (rules, size, space), then parts in `file_parts` through `/api/files/[id]`. Sending a part again changes nothing, so a weak signal can retry. The first bytes must match the file type.
 - **Who sees files**: signed-in staff. Quotation files and the contract and payment folders only people who may see costs, and whoever added them.
 - **Removing a file** deletes its content and keeps who removed it. Drawing revisions, photos of closed defects and files of a signed handover stay.
+
+## Sales, added by 0015
+```
+Enquiry (status proposal) -> design starts -> quotation and BOQ -> Boss -> client -> project is active
+Quotation: draft -> with the Boss -> approved -> with the client -> accepted | declined
+                                                      a newer revision, once sent -> replaced
+```
+- **The step in the pipeline is worked out** (`pipeAt` in `lib/sales.ts`), never typed. An enquiry has its project ID from the first day, and is not counted as running, late or paying.
+- **Prices change only in a draft**, so a changed price always goes to the Boss again. Nobody approves a quotation they prepared or sent for approval. The Boss's cover works here too.
+- **The client keeps the old quotation** until the newer revision is recorded as sent.
+- **Price and cost are in separate tables.** Sales sets the price and does not see the cost. Purchasing fills in the cost, until the client answers.
+- **An accepted quotation** sets the contract value, the SST and the reference. The budget is made from the costs, one line per trade or per item. A line without a cost is marked provisional. After that the contract value changes only through client changes.
+- **A wrongly recorded acceptance** can be undone by the Boss, until a payment, a purchase or a lock follows it.
+- **SST is an amount someone types.** The app does not work it out, because the rule has to come from the accountant.
+- **Who sees quotations**: Sales, administrators, the Boss and people who may see costs. The database hides them from everyone else, also in exports.

@@ -7,6 +7,6 @@ import { getContractors, getTaskFiles } from "@/lib/site-queries";
 export async function generateMetadata({ params }: { params: Promise<{ code: string }> }) { return { title: (await params).code }; }
 export default async function Page({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params, user = await requireUser(), data = await getProject(code); if (!data) notFound();
-  const [{ people }, orders, cost, contractors, files] = await Promise.all([getFormOptions(), getProjectPurchases(code), user.canSeeCost ? getProjectCost(code) : null, getContractors(code), getTaskFiles(code)]);
-  return <ProjectDetail data={data} people={people} canEdit={user.canEdit} orders={orders} cost={cost} contractors={contractors} files={files} me={user.id} />;
+  const [{ people }, orders, cost, contractors, files] = await Promise.all([getFormOptions(), getProjectPurchases(code), user.canSeeCost && data.project.status !== "proposal" ? getProjectCost(code) : null, getContractors(code), getTaskFiles(code)]);
+  return <ProjectDetail data={data} people={people} canEdit={user.canEdit} orders={orders} cost={cost} contractors={contractors} files={files} me={user.id} sales={user.canSeeQuotes} />;
 }

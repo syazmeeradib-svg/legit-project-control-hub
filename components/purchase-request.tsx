@@ -122,7 +122,7 @@ function OrderNow({ r, deliver, onDone }: { r: RequestDetail; deliver: string | 
     {e.overReason && <Field label="Why go over budget?" name="overReason" maxLength={300} error={e.overReason} autoFocus />}
     <Buttons onDone={onDone}>{r.increase ? "Record the higher price" : r.kind === "direct" ? "Record purchase" : "Issue order"}</Buttons></ActionForm>;
 }
-function NoteForm({ action, v, text, yes, label, optional, danger, onDone }: { action: (s: FormState, f: FormData) => Promise<FormState>; v: string; text: string; yes: string; label: string; optional?: boolean; danger?: boolean; onDone: () => void }) {
+export function NoteForm({ action, v, text, yes, label, optional, danger, onDone }: { action: (s: FormState, f: FormData) => Promise<FormState>; v: string; text: string; yes: string; label: string; optional?: boolean; danger?: boolean; onDone: () => void }) {
   const [s, act, busy] = useAction(action, onDone);
   return <ActionForm action={act} pending={busy} className="stack" version={v}><FormNote s={s} /><p>{text}</p><Field label={label} name="note" maxLength={300} hint={optional ? "Optional" : "Everyone on the project can read this, so keep prices out."} error={s?.fields?.note} autoFocus={!optional} />
     <div className="row" style={{ justifyContent: "flex-end" }}><button type="button" className="btn" onClick={onDone}>Go back</button><Submit className={`btn ${danger ? "danger" : "pri"}`}>{yes}</Submit></div></ActionForm>;

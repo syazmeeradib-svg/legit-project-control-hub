@@ -27,7 +27,7 @@ const projectColumns = (sql: Tx) => sql`
   o.contract_value::float8 as "contractValue", o.kickoff_date as start, o.target_date as target, o.completed_on as "completedOn", o.progress, o.planned_progress as planned,
   o.next_milestone as "nextMilestone", o.next_milestone_due as "nextMilestoneDue", o.open_tasks as "openTasks", o.overdue_tasks as "overdueTasks",
   o.delay_days as "delayDays", o.payments_scheduled::float8 as "paymentsScheduled", o.payments_received::float8 as "paymentsReceived", o.is_demo as "isDemo",
-  o.milestones, o.undated, o.verified_progress as verified, ${movedDays(sql)} as "movedDays",
+  base.lost_reason is not null as lost, o.milestones, o.undated, o.verified_progress as verified, ${movedDays(sql)} as "movedDays",
   (select max(l.due_date) from project_milestones l where l.project_id = o.id and l.kind = 'programme' and l.completed_on is null) as "lastOpenDue", o.programme_locked_at is not null as locked, o.hold_cause as "holdCause", o.hold_note as "holdNote",
   o.drawings_url as "drawingsUrl", o.payments_undated as "paymentsUndated", o.payments_changes::float8 as "paymentsChanges", ${version(sql, "o")} as version,
   sales.id as "salesId", sales.full_name as "salesName", sales.avatar as "salesPic", g.design, g.design_tracked as "designTracked", g.procurement, g.procurement_tracked as "procurementTracked", g.site,
@@ -65,9 +65,9 @@ export const getToday = () => scoped(async (sql) => (await sql`select app.today(
 
 export const getDashboard = () => scoped(async (sql, demo): Promise<DashboardData> => {
   const [{ today }] = await sql`select app.today() as today`;
-  const list = [...(await projects(sql, demo))];
+  const list = (await projects(sql, demo)).filter((p) => p.status !== "proposal" && !p.lost); // enquiries are on the Sales page
   const open = [...(await sql<WorkRow[]>`select ${workColumns(sql)} ${workFrom(sql)}
-    where p.is_demo = ${demo} and p.status = 'active' and t.status not in ('completed','cancelled') order by t.due_date nulls last, t.priority desc`)];
+    where p.is_demo = ${demo} and p.status in ('active','proposal') and t.status not in ('completed','cancelled') order by t.due_date nulls last, t.priority desc`)];
   const pay = [...(await payments(sql, demo))];
   const recent = [...(await activity(sql, demo, null, 8))];
 
@@ -78,6 +78,10 @@ export const getDashboard = () => scoped(async (sql, demo): Promise<DashboardDat
       and o.id in (select i.po_id from app.purchase_items(${demo}) i where i.accepted < i.qty) order by o.expected_on`)], ordered = new Set(lateOrders.map((o) => o.taskId));
 
   const waits = [...(await sql<{ id: string; title: string; projectName: string; status: string; needed: string | null }[]>`select r.id, r.title, p.name as "projectName", r.status, r.needed_by as needed from purchase_requests r join projects p on p.id = r.project_id where r.id in (select app.purchase_inbox(${demo})) order by r.needed_by nulls last`)];
+
+  // Quotations: my next step, and prices that ran out without an answer. Row-level security leaves both empty for people who may not see prices.
+  const quotes = [...(await sql<{ id: string; code: string; name: string; status: string; until: string | null; mine: boolean }[]>`select q.id, p.project_code as code, p.name, q.status, q.valid_until as until, q.id in (select app.client_quote_inbox(${demo})) as mine from client_quotes q join projects p on p.id = q.project_id
+    where q.is_demo = ${demo} and q.status in ('draft', 'approval', 'approved', 'sent') and p.status <> 'cancelled'`)].filter((q) => q.mine || (q.status === "sent" && q.until && q.until < today));
 
   const steps = [...(await sql<{ id: string; trade: string; step: keyof typeof STEPS; due: string; code: string; name: string }[]>`select distinct on (c.id) c.id, c.trade, x.step, x.due_on as due, p.project_code as code, p.name from contractor_dates x join site_contractors c on c.id = x.contractor_id join projects p on p.id = x.project_id
     where p.is_demo = ${demo} and p.status = 'active' and x.in_scope and x.done_on is null and x.due_on < ${today} order by c.id, x.sort`)];
@@ -96,6 +100,7 @@ export const getDashboard = () => scoped(async (sql, demo): Promise<DashboardDat
     ...of("change_request").map((w): AlertRow => ({ key: `r${w.id}`, tone: late(w.due) ? "critical" : "pending", kind: `Client change, ${w.changeState}`, text: `${w.title}, ${w.projectName}`, href: `/projects/${w.projectCode}#work` })),
     ...of("permit").map((w): AlertRow => ({ key: `m${w.id}`, tone: late(w.due) ? "critical" : "pending", kind: "Permit", text: `${w.title}, ${w.projectName}`, href: `/projects/${w.projectCode}#work` })),
     ...waits.map((r): AlertRow => ({ key: `q${r.id}`, tone: late(r.needed) ? "critical" : "pending", kind: { open: "Quotations needed", review: "For your review", approval: "For your approval" }[r.status] ?? "Ready to order", text: `${r.title}, ${r.projectName}`, href: `/procurement/requests/${r.id}` })),
+    ...quotes.map((q): AlertRow => ({ key: `z${q.id}`, tone: q.mine ? "pending" : "critical", kind: q.mine ? { approval: "Quotation to approve", approved: "Quotation to send" }[q.status] ?? "Quotation sent back" : "Quotation expired", text: q.mine ? q.name : `${q.name}, no answer since ${day(q.until, false)}`, href: `/sales/${q.code}` })),
     ...lateOrders.map((o): AlertRow => ({ key: `o${o.id}`, tone: "critical", kind: "Delivery late", text: `${o.no} from ${o.supplier}, ${o.projectName}, expected ${day(o.expected, false)}`, href: `/procurement/${o.id}` })),
     ...of("procurement").filter((w) => late(w.due) && !ordered.has(w.id)).map((w): AlertRow => ({ key: `p${w.id}`, tone: "critical", kind: "Material late", text: `${w.title}, ${w.projectName}`, href: `/projects/${w.projectCode}#work` })),
     ...steps.map((c): AlertRow => ({ key: `k${c.id}`, tone: "critical", kind: "Contractor late", text: `${c.trade}, ${STEPS[c.step].toLowerCase()} was due ${day(c.due, false)}, ${c.name}`, href: `/projects/${c.code}/site#${c.id}` })),
@@ -116,6 +121,7 @@ export const getDashboard = () => scoped(async (sql, demo): Promise<DashboardDat
       { label: "Open defects", n: defects.length, href: "/site?tab=defects", hot: defects.some(badDefect) },
       { label: "Design items", n: of("design").length, href: "/design?tab=items", hot: of("design").some((w) => late(w.due)) },
       { label: "Purchases waiting for you", n: waits.length, href: "/procurement?show=mine", hot: waits.some((r) => late(r.needed)) },
+      { label: "Quotations waiting for you", n: quotes.filter((q) => q.mine).length, href: "/sales", hot: quotes.some((q) => q.mine && q.status === "approval") },
       { label: "Late deliveries", n: lateOrders.length, href: "/procurement?tab=orders", hot: lateOrders.length > 0 },
       { label: "Client approvals", n: of("client_approval").length, href: "/work?type=client_approval", hot: of("client_approval").some((w) => late(w.due)) },
       { label: "Client changes", n: of("change_request").length, href: "/work?type=change_request", hot: of("change_request").some((w) => late(w.due)) },
@@ -135,7 +141,7 @@ export const getDashboard = () => scoped(async (sql, demo): Promise<DashboardDat
 });
 
 /** Work on closed projects is left out. An item on a project that is on hold stays, marked by projectStatus. */
-const workWhere = (sql: Tx, demo: boolean, category: WorkCategory | undefined, onlyOpen: boolean) => sql`where p.is_demo = ${demo} and p.status in ('active','on_hold')
+const workWhere = (sql: Tx, demo: boolean, category: WorkCategory | undefined, onlyOpen: boolean) => sql`where p.is_demo = ${demo} and p.status in ('active','proposal','on_hold')
   and (${category ?? null}::text is null or t.category::text = ${category ?? null}) and (not ${onlyOpen} or t.status not in ('completed','cancelled'))`;
 const workRows = async (sql: Tx, demo: boolean, category?: WorkCategory, onlyOpen = true) => [...(await sql<WorkRow[]>`
   select ${workColumns(sql)} ${workFrom(sql)} ${workWhere(sql, demo, category, onlyOpen)} order by t.due_date nulls last, t.id limit 300`)];
@@ -163,8 +169,8 @@ async function namesOf(sql: Tx, rows: readonly Record<string, any>[]) {
 
 export const getProject = (code: string) => scoped(async (sql, demo) => {
   if (code.includes("\0")) return null;
-  const [project] = await sql<(ProjectRow & { scope: string | null; sqft: number | null; clientPhone: string | null })[]>`
-    select ${projectColumns(sql)}, o.scope_summary as scope, o.built_up_sqft as sqft, c.phone as "clientPhone"
+  const [project] = await sql<(ProjectRow & { scope: string | null; sqft: number | null; clientPhone: string | null; clientBudget: number | null; quoted: boolean })[]>`
+    select ${projectColumns(sql)}, o.scope_summary as scope, o.built_up_sqft as sqft, c.phone as "clientPhone", base.client_budget::float8 as "clientBudget", exists (select from client_quotes q where q.project_id = o.id and q.status = 'accepted') as quoted
     ${projectFrom(sql, demo)} join clients c on c.id = o.client_id where o.project_code = ${code} and o.is_demo = ${demo}`;
   if (!project) return null;
   const [{ today }] = await sql`select app.today() as today`;
@@ -210,7 +216,7 @@ export const getNotices = () => scoped(async (sql, demo) => {
 });
 
 export const getMyWork = () => scoped(async (sql, demo, me) => [...(await sql<WorkRow[]>`
-  select ${workColumns(sql)} ${workFrom(sql)} where p.is_demo = ${demo} and t.assignee_id = ${me} and p.status = 'active' and t.status not in ('completed','cancelled')
+  select ${workColumns(sql)} ${workFrom(sql)} where p.is_demo = ${demo} and t.assignee_id = ${me} and p.status in ('active','proposal') and t.status not in ('completed','cancelled')
   order by t.due_date nulls last, t.priority desc limit 200`)]);
 
 /** Malaysia time, in a form Excel reads as a date. */
@@ -253,6 +259,6 @@ export const search = (q: string) => scoped(async (sql, demo) => {
 export const getWorkOptions = () => scoped(async (sql, demo) => ({
   projects: [...(await sql<{ code: string; name: string; milestones: { id: string; title: string }[] }[]>`
     select p.project_code as code, p.name, coalesce((select json_agg(json_build_object('id', m.id, 'title', m.title) order by m.sort) from project_milestones m where m.project_id = p.id and m.kind = 'programme' and m.completed_on is null), '[]') as milestones
-    from projects p where p.is_demo = ${demo} and p.status in ('active','on_hold') order by (p.status = 'active') desc, p.name`)],
+    from projects p where p.is_demo = ${demo} and p.status in ('active','proposal','on_hold') order by (p.status = 'active') desc, p.name`)],
   people: [...(await sql<{ id: string; name: string }[]>`select id, full_name as name from employees where is_active and is_demo = ${demo} order by full_name`)],
 }));

@@ -13,12 +13,12 @@ import { Person } from "./ui/person";
 import { tryAs } from "@/lib/purchase-actions";
 
 export const NAV: [href: string, label: string, icon: IconName][] = [
-  ["/", "Dashboard", "home"], ["/my", "My Work", "work"], ["/projects", "Projects", "projects"], ["/design", "Design Management", "design"], ["/procurement", "Procurement", "box"], ["/site", "Site Management", "site"],
+  ["/", "Dashboard", "home"], ["/my", "My Work", "work"], ["/sales", "Sales", "sales"], ["/projects", "Projects", "projects"], ["/design", "Design Management", "design"], ["/procurement", "Procurement", "box"], ["/site", "Site Management", "site"],
   ["/costs", "Costs", "costs"], ["/payments", "Client Payments", "payment"], ["/documents", "Documents", "docs"], ["/reports", "Reports", "reports"], ["/notifications", "Notifications", "bell"], ["/settings", "Settings", "settings"],
 ];
-const NAMES: Record<string, string> = { ...Object.fromEntries(NAV.map(([h, l]) => [h.slice(1), l])), new: "New project", edit: "Edit", work: "Work items", suppliers: "Suppliers", "design-system": "Design system" };
+const NAMES: Record<string, string> = { ...Object.fromEntries(NAV.map(([h, l]) => [h.slice(1), l])), new: "New project", edit: "Edit", work: "Work items", quotation: "Quotation", suppliers: "Suppliers", "design-system": "Design system" };
 /** Orders have no short code in their address, so the breadcrumb says what the page is. */
-const crumb = (parts: string[], i: number) => parts[0] === "procurement" && i > 0 ? { new: "New request", edit: "Edit", suppliers: "Suppliers", requests: "Requests" }[parts[i]] ?? (parts[1] === "requests" ? "Request" : "Order") : parts[0] === "projects" && parts[i] === "site" ? "Site" : NAMES[parts[i]] ?? decodeURIComponent(parts[i]);
+const crumb = (parts: string[], i: number) => parts[0] === "procurement" && i > 0 ? { new: "New request", edit: "Edit", suppliers: "Suppliers", requests: "Requests" }[parts[i]] ?? (parts[1] === "requests" ? "Request" : "Order") : parts[0] === "sales" && parts[i] === "new" ? "New enquiry" : parts[0] === "projects" && parts[i] === "site" ? "Site" : NAMES[parts[i]] ?? decodeURIComponent(parts[i]);
 
 function useDismiss(open: boolean, close: () => void) {
   const ref = useRef<HTMLDivElement>(null);
@@ -31,7 +31,7 @@ function useDismiss(open: boolean, close: () => void) {
   return ref;
 }
 
-type Props = { user: SessionUser; demo: boolean; notices: NoticeRow[]; company: Pick<Company, "name" | "product">; inbox: number; people: { id: string; name: string; role: string }[]; children: ReactNode };
+type Props = { user: SessionUser; demo: boolean; notices: NoticeRow[]; company: Pick<Company, "name" | "product">; inbox: Record<string, number>; people: { id: string; name: string; role: string }[]; children: ReactNode };
 export const Shell = (p: Props) => <Session value={{ workspace: p.demo ? "demo" : "live", canSeeCost: p.user.canSeeCost, company: p.company.name }}><ToastProvider><QuickAdd canEdit={p.user.canEdit} me={p.user.id}><Frame {...p} /></QuickAdd></ToastProvider></Session>;
 function Frame({ user, demo, notices, company, inbox, people, children }: Props) {
   const path = usePathname(), add = useQuickAdd();
@@ -56,7 +56,7 @@ function Frame({ user, demo, notices, company, inbox, people, children }: Props)
       <aside className={`side dark${drawer ? " open" : ""}`}>
         <Link href="/" className="brand"><img src="/mark.png" alt="" width={38} height={34} /><span><span className="clip" style={{ display: "block" }}>{company.name}</span><small>{company.product}</small></span></Link>
         <nav className="nav" aria-label="Main">
-          {NAV.filter(([href]) => href !== "/costs" || user.canSeeCost).map(([href, label, icon]) => <Link key={href} href={href} aria-current={on(href) ? "page" : undefined} title={min ? label : undefined}><Icon n={icon} /><span className="lbl">{label}</span>{href === "/notifications" && count}{href === "/procurement" && inbox > 0 && <span className="count">{inbox}<span className="sr"> waiting for you</span></span>}</Link>)}
+          {NAV.filter(([href]) => href === "/costs" ? user.canSeeCost : href !== "/sales" || user.canSeeQuotes).map(([href, label, icon]) => <Link key={href} href={href} aria-current={on(href) ? "page" : undefined} title={min ? label : undefined}><Icon n={icon} /><span className="lbl">{label}</span>{href === "/notifications" && count}{inbox[href] > 0 && <span className="count">{inbox[href]}<span className="sr"> waiting for you</span></span>}</Link>)}
         </nav>
         <div className="roof" aria-hidden="true"><svg viewBox="0 0 248 120" fill="none" stroke="currentColor" strokeWidth="1.2"><path d="M0 104 78 44l78 60M0 112l78-60 78 60M0 120l78-60 78 60" /><path d="M156 104 248 33M156 112l92-71M156 120l92-71" /><path d="M60 120V88h36v32" /></svg></div>
         <footer>

@@ -21,7 +21,7 @@ export const getDesignBoard = () => scoped(async (sql, demo) => {
     and (e.role_code in ('designer', 'design_lead') or exists (select from design_projects d where d.lead_designer_id = e.id)) order by e.full_name`)];
   // Running projects whose design has not been set up yet.
   const waiting = [...(await sql<{ code: string; name: string; clientName: string }[]>`select p.project_code as code, p.name, c.name as "clientName" from projects p join clients c on c.id = p.client_id
-    where p.is_demo = ${demo} and p.status = 'active' and not exists (select from design_projects d where d.project_id = p.id) order by p.project_code`)];
+    where p.is_demo = ${demo} and p.status in ('active', 'proposal') and not exists (select from design_projects d where d.project_id = p.id) order by p.project_code`)];
   const [{ today }] = await sql`select app.today() as today`;
   return { designs, team, waiting, stages: [...(await STAGE_TYPES(sql))], today: today as string };
 });
@@ -29,14 +29,14 @@ export const getDesignBoard = () => scoped(async (sql, demo) => {
 export const getDesign = (code: string) => scoped(async (sql, demo) => {
   if (code.includes("\0")) return null;
   const [project] = await sql<{ code: string; name: string; clientName: string; start: string | null; target: string | null; open: boolean; drawingsUrl: string | null }[]>`
-    select p.project_code as code, p.name, c.name as "clientName", p.kickoff_date as start, p.target_date as target, p.status in ('active', 'on_hold') as open, p.drawings_url as "drawingsUrl" from projects p join clients c on c.id = p.client_id where p.project_code = ${code} and p.is_demo = ${demo}`;
+    select p.project_code as code, p.name, c.name as "clientName", p.kickoff_date as start, p.target_date as target, p.status in ('active', 'proposal', 'on_hold') as open, p.drawings_url as "drawingsUrl" from projects p join clients c on c.id = p.client_id where p.project_code = ${code} and p.is_demo = ${demo}`;
   if (!project) return null;
   const [design] = await rows(sql, demo, code), [{ today }] = await sql`select app.today() as today`;
   const stages = design ? [...(await sql<DesignStage[]>`select t.code, t.name, t.short_name as short, t.output, s.in_scope as "inScope", s.status, s.due_date as due, s.completed_on as done
     from design_project_stages s join design_stage_types t on t.code = s.stage_code where s.design_project_id = ${design.id} order by t.sort`)] : [];
   const [v] = design ? await sql`select ${version(sql, "d")} as version from design_projects d where d.id = ${design.id}` : [];
   const team = [...(await sql<{ id: string; name: string; jobs: number; capacity: number }[]>`select e.id, e.full_name as name, e.design_capacity as capacity,
-    (select count(*)::int from design_projects d join projects p on p.id = d.project_id where d.lead_designer_id = e.id and p.status = 'active' and d.status in ('not_started', 'in_progress')) as jobs
+    (select count(*)::int from design_projects d join projects p on p.id = d.project_id where d.lead_designer_id = e.id and p.status in ('active', 'proposal') and d.status in ('not_started', 'in_progress')) as jobs
     from employees e where e.is_active and e.is_demo = ${demo} and e.role_code in ('designer', 'design_lead', 'project_manager', 'management', 'admin') order by e.role_code not in ('designer', 'design_lead'), e.full_name`)];
   return { project, design: design ?? null, stages, team, today: today as string, version: (v?.version as string) ?? undefined };
 });

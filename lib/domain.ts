@@ -8,7 +8,7 @@ export const STAGES = {
 } as const;
 export type Stage = keyof typeof STAGES;
 
-export const STATUSES = { active: "Active", on_hold: "On hold", completed: "Completed", cancelled: "Cancelled" } as const;
+export const STATUSES = { proposal: "Enquiry", active: "Active", on_hold: "On hold", completed: "Completed", cancelled: "Cancelled" } as const;
 export type Status = keyof typeof STATUSES;
 
 export const CATEGORIES = {
@@ -40,7 +40,7 @@ export const LAYERS = [
   { key: "closing", label: "Handover", stages: ["rectification", "handover"] },
 ] as const satisfies readonly { key: string; label: string; stages: readonly Stage[] }[];
 
-export type ProjectRow = {
+export type ProjectRow = { lost: boolean;
   id: string; code: string; name: string; location: string; region: keyof typeof REGIONS; propertyType: string | null;
   category: Category | null; status: Status; stage: Stage; clientName: string; managerId: string | null; managerName: string | null;
   contractValue: number | null; start: string | null; target: string | null; completedOn: string | null; progress: number | null; planned: number | null;
@@ -88,7 +88,7 @@ export const projectTone = (p: Pick<ProjectRow, "status" | "delayDays">): Tone =
   p.status === "completed" ? "done" : p.status !== "active" ? "idle" : p.delayDays > 0 ? "critical" : "progress";
 /** Nothing is late yet, but a milestone is planned after the day we promised to finish. */
 export const pastTarget = (p: ProjectRow) => p.status === "active" && p.delayDays === 0 && isDated(p) && !!p.target && !!p.lastOpenDue && p.lastOpenDue > p.target;
-export const HEALTH = { on_track: "On track", at_risk: "At risk", delayed: "Delayed", on_hold: "On hold", completed: "Completed", cancelled: "Cancelled" } as const;
+export const HEALTH = { proposal: "Enquiry", on_track: "On track", at_risk: "At risk", delayed: "Delayed", on_hold: "On hold", completed: "Completed", cancelled: "Cancelled" } as const;
 export type Health = keyof typeof HEALTH;
 /** One rule for every page. Delayed is about dates only. At risk lists what could delay it next. */
 export function health(p: ProjectRow): { key: Health; tone: Tone; why: string[] } {
@@ -143,7 +143,7 @@ export type Designer = { id: string; name: string; title: string | null; pic: st
 export const load = (jobs: number, capacity: number) => Math.round((jobs / capacity) * 100);
 export const LOADS = { available: ["Available", "done"], balanced: ["Balanced", "progress"], full: ["Full", "pending"], overloaded: ["Overloaded", "critical"] } as const satisfies Record<string, readonly [string, Tone]>;
 export const loadKey = (pct: number): keyof typeof LOADS => (pct > 100 ? "overloaded" : pct >= 85 ? "full" : pct >= 50 ? "balanced" : "available");
-export const isRunning = (d: Pick<DesignRow, "status" | "projectStatus">) => d.projectStatus === "active" && d.status !== "completed" && d.status !== "cancelled" && d.status !== "on_hold";
+export const isRunning = (d: Pick<DesignRow, "status" | "projectStatus">) => (d.projectStatus === "active" || d.projectStatus === "proposal") && d.status !== "completed" && d.status !== "cancelled" && d.status !== "on_hold";
 export type Company = { name: string; product: string; legalName: string | null; registrationNo: string | null; phone: string | null; email: string | null; address: string | null; prefix: string; version: string };
 
 // Costs ------------------------------------------------------------------------------------------------

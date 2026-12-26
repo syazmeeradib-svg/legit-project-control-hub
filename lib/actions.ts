@@ -6,7 +6,7 @@ import * as auth from "./auth";
 import { asUser, type Tx } from "./db";
 import { CATEGORIES, CAUSES, CHANGE_STATES, day, isDate, METHODS, money, PHASES, PRIORITIES, REGIONS, rm, STAGES, STATUSES, when, WORK_CATEGORIES, WORK_STATUS } from "./domain";
 import { passwordProblem } from "./password";
-import { editor, explain, isUuid, log, newId, NOTES, onProject, orNull, SHORT, stale, text, tooLong } from "./edit";
+import { addPaymentPlan, addProgramme, clientOf, clientProblems, editor, explain, isUuid, log, newId, NOTES, onProject, orNull, SHORT, stale, text, tooLong } from "./edit";
 import { version } from "./queries";
 
 export type FormState = { error?: string; fields?: Record<string, string>; ok?: string; stale?: boolean; signIn?: boolean } | null;
@@ -48,7 +48,7 @@ function readProject(f: FormData) {
     name: text(f, "name"), location: text(f, "location"), region: text(f, "region"), category: text(f, "category"), type: text(f, "propertyType"),
     status: text(f, "status") || "active", stage: text(f, "stage") || "planning", manager: text(f, "manager"), sales: text(f, "sales"),
     start: text(f, "start"), target: text(f, "target"), value: text(f, "value"), scope: text(f, "scope"),
-    drawings: text(f, "drawings"), cause: text(f, "cause"), holdNote: text(f, "holdNote"),
+    drawings: text(f, "drawings"), cause: text(f, "cause"), holdNote: text(f, "holdNote"), budget: text(f, "budget"),
   };
   const long = (k: "name" | "location" | "type" | "scope" | "drawings" | "holdNote", field: string, max: number) => { const m = tooLong(v[k], max); if (m) fields[field] = m; };
   long("name", "name", 160); long("location", "location", SHORT); long("type", "propertyType", SHORT); long("scope", "scope", NOTES); long("drawings", "drawings", 500); long("holdNote", "holdNote", SHORT);
@@ -59,29 +59,26 @@ function readProject(f: FormData) {
   if (!oneOf(STATUSES, v.status)) fields.status = "Choose a status.";
   if (!oneOf(STAGES, v.stage)) fields.stage = "Choose a stage.";
   if (v.start && !isDate(v.start)) fields.start = "Enter a valid date.";
-  if (!isDate(v.target)) fields.target = "Enter the target completion date.";
+  if (!v.target && v.status === "proposal") { /* an enquiry often has no date yet */ } else if (!isDate(v.target)) fields.target = "Enter the target completion date.";
   else if (v.start && v.target < v.start) fields.target = "Target must be on or after the start date.";
   const value = v.value ? money(v.value) : null;
   if (v.value && value === null) fields.value = "Enter an amount such as 85000 or 85,000.00.";
+  const budget = v.budget ? money(v.budget) : null; if (v.budget && budget === null) fields.budget = "Enter an amount such as 85000 or 85,000.00.";
   if (f.get("paymentPlan") && !v.value) fields.value = "The payment plan needs a contract value.";
   else if (f.get("paymentPlan") && value !== null && Number(value) < 1) fields.value = "The payment plan needs a contract value of at least RM1.";
   if (v.drawings && !/^https:\/\/\S+$/i.test(v.drawings)) fields.drawings = "Paste the full link, starting with https://";
   if (v.status === "on_hold" && !oneOf(CAUSES, v.cause)) fields.cause = "Say what the project is waiting for.";
   if (v.manager && !isUuid(v.manager)) fields.manager = "Choose a project manager.";
   if (v.sales && !isUuid(v.sales)) fields.sales = "Choose a person.";
-  return { v, value, fields };
+  return { v, value: v.status === "proposal" ? null : value, budget, fields };
 }
 
 /** Today in Malaysia, as YYYY-MM-DD. The database checks again with its own clock. */
 const today = () => new Date(Date.now() + 288e5).toISOString().slice(0, 10);
-const PROGRAMME: [string, number][] = [["Design approval", 25], ["Procurement", 15], ["Site works", 30], ["Installation", 20], ["Handover", 10]];
-const PAYMENTS: [string, number][] = [["40% deposit", 40], ["30% before installation", 30], ["25% substantial completion", 25], ["5% final balance", 5]];
 
 export async function createProject(_: FormState, f: FormData): Promise<FormState> {
   const { v, value, fields } = readProject(f);
-  const clientId = text(f, "client"), clientName = text(f, "clientName");
-  if (clientId === "new" ? clientName.length < 2 : !isUuid(clientId)) fields[clientId === "new" ? "clientName" : "client"] = "Choose a client or enter a new one.";
-  else if (clientId === "new") for (const [k, max] of [["clientName", 160], ["clientPhone", SHORT]] as const) { const m = tooLong(text(f, k), max); if (m) fields[k] = m; }
+  clientProblems(f, fields);
   if (Object.keys(fields).length) return { error: "Check the highlighted fields.", fields };
   let code: string;
   try {
@@ -91,22 +88,13 @@ export async function createProject(_: FormState, f: FormData): Promise<FormStat
       // The same form sent twice, after a lost connection, opens the project already made.
       const [made] = await sql`select project_code from projects where id = ${id}`;
       if (made) return made.project_code as string;
-      let client = clientId;
-      if (client === "new") {
-        const [c] = await sql`insert into clients (client_code, name, phone, created_by, is_demo) values (app.next_code('CL'), ${clientName}, ${orNull(text(f, "clientPhone"))}, ${user.id}, ${demo}) returning id`;
-        client = c.id;
-      }
+      const client = await clientOf(sql, f, user.id, demo);
       const [p] = await sql`insert into projects (id, drawings_url, project_code, client_id, name, site_location, region, category, property_type, status, stage, project_manager_id, client_contact_id, kickoff_date, target_date, contract_value, scope_summary, created_by, is_demo)
         values (${id}, ${orNull(v.drawings)}, ${demo ? sql`app.next_code('DEMO')` : sql`app.next_project_code()`}, ${client}, ${v.name}, ${v.location}, ${v.region}, ${v.category}, ${orNull(v.type)}, 'active', ${v.stage}, ${orNull(v.manager)}, ${orNull(v.sales)}, ${orNull(v.start)}, ${v.target}, ${value}, ${orNull(v.scope)}, ${user.id}, ${demo})
         returning id, project_code`;
       if (v.manager) await sql`insert into project_members (project_id, employee_id, responsibility, added_by) values (${p.id}, ${v.manager}, 'Project manager', ${user.id})`;
-      if (f.get("programme")) for (const [i, [title, weight]] of PROGRAMME.entries())
-        await sql`insert into project_milestones (project_id, title, sort, weight, due_date, created_by) values (${p.id}, ${title}, ${i}, ${weight}, ${i === PROGRAMME.length - 1 ? v.target : null}, ${user.id})`;
-      // The last stage takes the remainder so the four always add up to the contract value.
-      if (f.get("paymentPlan") && value && Number(value) > 0) for (const [i, [title, pct]] of PAYMENTS.entries())
-        await sql`insert into project_milestones (project_id, kind, title, sort, amount_due, amount_received, created_by)
-          values (${p.id}, 'payment', ${title}, ${i}, ${i < 3 ? sql`round(${value}::numeric * ${pct} / 100, 2)`
-            : sql`${value}::numeric - (select sum(amount_due) from project_milestones where project_id = ${p.id} and kind = 'payment')`}, 0, ${user.id})`;
+      if (f.get("programme")) await addProgramme(sql, p.id, v.target, user.id);
+      if (f.get("paymentPlan") && value && Number(value) > 0) await addPaymentPlan(sql, p.id, value, user.id);
       await log(sql, p.id, user.id, "project.created", `created the project ${v.name}`);
       return p.project_code as string;
     });
@@ -116,7 +104,7 @@ export async function createProject(_: FormState, f: FormData): Promise<FormStat
 }
 
 export async function updateProject(code: string, _: FormState, f: FormData): Promise<FormState> {
-  const { v, value, fields } = readProject(f);
+  const { v, value, budget, fields } = readProject(f);
   if (Object.keys(fields).length) return { error: "Check the highlighted fields.", fields };
   try {
     const { user, demo } = await editor(f);
@@ -129,20 +117,20 @@ export async function updateProject(code: string, _: FormState, f: FormData): Pr
           + (select count(*) from project_tasks where project_id = ${p.id} and status not in ('completed','cancelled')) as open`;
         if (Number(open) > 0) return { error: `${open} milestones or work items are still open. Close them before completing the project.`, fields: { status: "Still has open items." } };
       }
-      const moved = p.target !== v.target, why = text(f, "moveCause"), note = text(f, "moveNote");
+      const moved = (p.target ?? "") !== v.target, why = text(f, "moveCause"), note = text(f, "moveNote");
       if (moved && p.locked) {
         if (!oneOf(CAUSES, why)) return { error: "Check the highlighted fields.", fields: { moveCause: "The programme is locked. Say why the target moved." } };
         const long = tooLong(note, 500); if (long) return { error: "Check the highlighted fields.", fields: { moveNote: long } };
         await sql`select set_config('app.delay_cause', ${why}, true), set_config('app.delay_note', ${note}, true)`;
       }
       await sql`update projects set name = ${v.name}, site_location = ${v.location}, region = ${v.region}, category = ${v.category}, property_type = ${orNull(v.type)}, status = ${v.status}, stage = ${v.stage},
-        project_manager_id = ${orNull(v.manager)}, client_contact_id = ${orNull(v.sales)}, kickoff_date = ${orNull(v.start)}, target_date = ${v.target}, contract_value = ${value}, scope_summary = ${orNull(v.scope)}, drawings_url = ${orNull(v.drawings)},
+        project_manager_id = ${orNull(v.manager)}, client_contact_id = ${orNull(v.sales)}, kickoff_date = ${orNull(v.start)}, target_date = ${orNull(v.target)}, contract_value = ${value}, client_budget = ${budget}, scope_summary = ${orNull(v.scope)}, drawings_url = ${orNull(v.drawings)},
         hold_cause = ${v.status === "on_hold" ? v.cause : null}, hold_note = ${v.status === "on_hold" ? orNull(v.holdNote) : null},
         completed_on = ${v.status === "completed" ? sql`coalesce(completed_on, app.today())` : null} where id = ${p.id}`;
       // The last milestone is the handover. While dates are still open to change it follows the target; a locked date only moves on its own, with a reason.
-      const [last] = moved && !p.locked ? await sql`update project_milestones set due_date = ${v.target} where id = (select id from project_milestones where project_id = ${p.id} and kind = 'programme' order by sort desc, due_date desc nulls last limit 1)
-        and due_date = ${p.target} and completed_on is null and (start_date is null or start_date <= ${v.target}) returning title` : [];
-      if (moved) await log(sql, p.id, user.id, "project.target", `moved the target completion from ${day(p.target)} to ${day(v.target)}${p.locked ? `: ${CAUSES[why as keyof typeof CAUSES].toLowerCase()}` : last ? `, and ${last.title} with it` : ""}`);
+      const [last] = moved && !p.locked ? await sql`update project_milestones set due_date = ${orNull(v.target)} where id = (select id from project_milestones where project_id = ${p.id} and kind = 'programme' order by sort desc, due_date desc nulls last limit 1)
+        and due_date = ${p.target} and completed_on is null and (start_date is null or start_date <= ${orNull(v.target)}::date) returning title` : [];
+      if (moved) await log(sql, p.id, user.id, "project.target", `moved the target completion from ${day(p.target)} to ${day(orNull(v.target))}${p.locked ? `: ${CAUSES[why as keyof typeof CAUSES].toLowerCase()}` : last ? `, and ${last.title} with it` : ""}`);
       if ((p.manager ?? "") !== v.manager) { const [m] = v.manager ? await sql`select full_name as name from employees where id = ${v.manager}` : []; await log(sql, p.id, user.id, "project.manager", m ? `made ${m.name} the project manager` : "removed the project manager"); }
       const staged = p.stage !== v.stage && oneOf(STAGES, v.stage), changed = p.status !== v.status && oneOf(STATUSES, v.status);
       await log(sql, p.id, user.id, "project.updated", changed ? `changed status to ${STATUSES[v.status as keyof typeof STATUSES]}` : staged ? `moved the project to ${STAGES[v.stage as keyof typeof STAGES]}` : "updated project details");

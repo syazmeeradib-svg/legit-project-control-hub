@@ -45,7 +45,7 @@ export const getRequest = (id: string) => scoped(async (sql, demo) => {
 
 /** What the request form needs. No price and no budget: anyone on the project may ask. */
 export const getRequestForm = (code: string) => scoped(async (sql, demo) => {
-  const [p] = await sql`select id, name, status from projects where project_code = ${code} and is_demo = ${demo} and status <> 'cancelled'`;
+  const [p] = await sql`select id, name, status from projects where project_code = ${code} and is_demo = ${demo} and status not in ('proposal', 'cancelled')`;
   if (!p) return null;
   const tasks = await sql<{ id: string; title: string; due: string | null }[]>`select t.id, t.title, t.due_date as due from project_tasks t where t.project_id = ${p.id} and t.category = 'procurement' and t.status not in ('completed','cancelled')
     and not exists (select from purchase_orders o where o.task_id = t.id and o.status <> 'cancelled') order by t.due_date`;

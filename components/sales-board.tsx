@@ -1,0 +1,36 @@
+"use client";
+import Link from "next/link";
+import { useState } from "react";
+import { day, rm, sen, type WorkRow } from "@/lib/domain";
+import { LOST, PIPE, pipeAt, pipeNext, pipeValue, QUOTE_STATES, type Pipe, type PipeRow } from "@/lib/sales";
+import { Badge, Card, Empty, Icon, type IconName } from "./ui";
+import { distinct, Pick, useUrlFilters } from "./ui/filters";
+import { WorkTable } from "./work-table";
+
+const mine = (r: PipeRow) => r.quotes.some((q) => q.waits), HINT: Record<Pipe, string> = { brief: "New enquiries, before design starts", concept: "Design started, no quotation yet", quotation: "Being prepared or approved", client: "Sent, waiting for the answer", execution: "Confirmed and running", handover: "Handing over, or finished in the last 60 days" };
+/** Sold projects are followed on the Projects page, so the board shows only the newest of them. */
+const FEW = 4;
+export function SalesBoard({ rows, changes, today }: { rows: PipeRow[]; changes: WorkRow[]; today: string }) {
+  const [f, setF] = useUrlFilters({ tab: "", at: "", who: "" }), [q, setQ] = useState(""), find = q.trim().toLowerCase();
+  const seen = rows.filter((r) => (!f.who || r.salesId === f.who) && (!find || `${r.code} ${r.name} ${r.clientName} ${r.location}`.toLowerCase().includes(find))), open = seen.filter((r) => r.status === "proposal");
+  const out = open.filter((r) => r.quotes.some((x) => x.status === "sent")), sum = (list: PipeRow[]) => sen(list.reduce((a, r) => a + (pipeValue(r) ?? 0), 0)), year = today.slice(0, 4);
+  const won = seen.filter((r) => r.confirmedOn?.startsWith(year)), lost = seen.filter((r) => r.lostOn?.startsWith(year)), late = out.filter((r) => pipeNext(r, today)[1] === "critical").length, turn = seen.filter(mine);
+  const figs: [string, string | number, IconName, string, string][] = [["Open enquiries", open.length, "sales", "", ""], ["Your turn", turn.length, "work", turn.length ? "warn" : "", "mine"], ["Waiting for the client", out.length, "clock", late ? "hot" : "", "client"], [`Won in ${year}`, won.length, "check", "", ""], ["Client changes", changes.length, "list", "", "changes"]];
+  const shown = f.at === "mine" ? turn : seen;
+  return <><div className="kpis">{figs.map(([l, v, i, c, to]) => { const on = !!to && (to === "changes" ? f.tab === to : !f.tab && f.at === to), body = <><Icon n={i} /><span><b>{v}</b>{l}</span></>; return to ? <button key={l} type="button" className={`kpi ${c}`} aria-pressed={on} onClick={() => setF({ ...f, tab: to === "changes" && !on ? to : "", at: to === "changes" || on ? "" : to })}>{body}</button> : <div key={l} className="kpi">{body}</div>; })}</div>
+    <div className="tabs" role="tablist" aria-label="Sales views">{([["", "Pipeline", 0], ["changes", "Client changes", changes.length], ["lost", "Closed enquiries", 0]] as const).map(([k, l, c]) => <button key={k} type="button" role="tab" aria-selected={f.tab === k} onClick={() => setF({ ...f, tab: k, at: "" })}>{l}{c > 0 && <span className="pill" style={{ marginLeft: ".5rem" }}>{c}</span>}</button>)}</div>
+    {f.tab === "changes" ? <Card title="Changes the client asked for"><p className="mute" style={{ marginBottom: "1rem" }}>Each one is a single record on the project. Price it there, then record the client&apos;s approval.</p>{changes.length ? <WorkTable rows={changes} today={today} /> : <Empty title="No open change" />}</Card>
+      : <><div className="row wrap filters" style={{ marginBottom: "1rem" }}><input className="pick" style={{ background: "var(--card)", paddingRight: ".85rem", width: "13rem", cursor: "text" }} type="search" aria-label="Find an enquiry" placeholder="Name, client or code" value={q} onChange={(e) => setQ(e.target.value)} /><Pick label="Any sales person" value={f.who} options={distinct(rows, (r) => [r.salesId, r.sales])} onChange={(who) => setF({ ...f, who })} />
+        {!f.tab && open.length > 0 && <span className="cap num">{rm(sum(open))} quoted on open enquiries{out.length > 0 && `, ${rm(sum(out))} of it with clients`}</span>}{f.tab === "lost" && won.length + lost.length > 0 && <span className="cap num">{year}: {won.length} won, {lost.length} not. {Math.round((won.length / (won.length + lost.length)) * 100)}% of the answers were yes.</span>}</div>
+        {f.tab === "lost" ? <LostTable rows={seen.filter((r) => r.lost)} /> : <div className={`pipe${f.at === "client" ? " only" : ""}`}>{(Object.keys(PIPE) as Pipe[]).filter((k) => f.at !== "client" || k === "client").map((k) => { const list = shown.filter((r) => pipeAt(r) === k), total = sum(list); return <section key={k} className="col" aria-label={PIPE[k]}>
+          <header><h2>{PIPE[k]} <span className="num mute">{list.length}</span></h2><p className="cap num">{total > 0 ? rm(total) : HINT[k]}</p></header>
+          {list.length ? <ul>{list.slice(0, k === "execution" || k === "handover" ? FEW : undefined).map((r) => <li key={r.code}><PipeCard r={r} at={k} today={today} /></li>)}{(k === "execution" || k === "handover") && list.length > FEW && <li><Link className="more" href="/projects">{list.length - FEW} more in Projects</Link></li>}</ul> : <p className="cap">Nothing here.</p>}</section>; })}</div>}</>}</>;
+}
+function PipeCard({ r, at, today }: { r: PipeRow; at: Pipe; today: string }) {
+  const value = pipeValue(r), sold = at === "execution" || at === "handover", [text, tone] = sold ? [r.status === "completed" ? "Completed" : r.status === "on_hold" ? "On hold" : r.confirmedOn ? `Confirmed ${day(r.confirmedOn)}` : "Running", r.status === "on_hold" ? "pending" : "done"] as const : pipeNext(r, today), work = r.quotes.find((q) => ["draft", "approval", "approved"].includes(q.status));
+  return <Link href={sold && !r.quotes.length ? `/projects/${r.code}` : `/sales/${r.code}`}><b>{r.name}</b><span className="cap">{r.clientName}{r.sales && `, ${r.sales.replace(" (Demo)", "")}`}</span>
+    <span className="num">{value !== null ? <b>{rm(value)}</b> : r.clientBudget !== null ? <span className="cap">Client budget {rm(r.clientBudget)}</span> : <span className="cap">No figure yet</span>}</span>
+    {mine(r) ? <Badge tone="gold">{`Your turn: ${{ approval: "approve", approved: "send", draft: "correct" }[work?.status as "draft"] ?? "open"}`}</Badge> : <span className={`cap say t-${tone}`}>{text}</span>}
+    {at === "client" && work && <span className="cap">Revision {work.revision}: {QUOTE_STATES[work.status][0].toLowerCase()}</span>}</Link>;
+}
+const LostTable = ({ rows }: { rows: PipeRow[] }) => <Card title="Closed without an order">{rows.length ? <table className="table"><thead><tr><th>Enquiry</th><th>Reason</th><th className="r">Last quoted</th><th>Closed</th></tr></thead><tbody>{rows.map((r) => <tr key={r.code}><td><Link className="t" href={`/sales/${r.code}`}>{r.name}</Link><div className="cap num">{r.code}, {r.clientName}</div></td><td>{LOST[r.lost!]}{r.lostNote && <div className="cap">{r.lostNote}</div>}</td><td className="r" data-l="Last quoted:">{r.quotes[0] ? rm(r.quotes[0].total) : <span className="cap">Not quoted</span>}</td><td className="num" data-l="Closed:">{day(r.lostOn)}</td></tr>)}</tbody></table> : <Empty title="No closed enquiry"><p>When a client says no, close the enquiry with the reason. It shows later why jobs are lost.</p></Empty>}</Card>;

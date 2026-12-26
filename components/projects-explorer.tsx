@@ -22,7 +22,9 @@ export function matches(p: ProjectRow, f: Filters) {
 
 export function ProjectsExplorer({ projects, today, start = "grid", pinned = false }: { projects: ProjectRow[]; today: string; start?: View; pinned?: boolean }) {
   const [f, setF] = useUrlFilters<Filters & { view: string }>({ ...NONE, view: start });
-  const shown = useMemo(() => projects.filter((p) => matches(p, f)), [projects, f]);
+  // Enquiries belong to Sales. They stay out of this list until someone searches or picks their status.
+  const asked = !!(f.state || f.q.trim()), listed = useMemo(() => projects.filter((p) => asked || (p.status !== "proposal" && !p.lost)), [projects, asked]), enquiries = projects.filter((p) => p.status === "proposal").length;
+  const shown = useMemo(() => listed.filter((p) => matches(p, f)), [listed, f]);
   const clear = () => setF({ ...NONE, view: f.view });
   const views: [View, string, "rail" | "grid" | "list"][] = pinned ? [["grid", "Cards", "grid"], ["rail", "Scroll", "rail"], ["table", "Table", "list"]] : [["grid", "Cards", "grid"], ["table", "Table", "list"]];
   const view = views.some(([v]) => v === f.view) ? f.view : start;
@@ -44,7 +46,7 @@ export function ProjectsExplorer({ projects, today, start = "grid", pinned = fal
           </select>
           <Pick label="Any manager" value={f.pm} options={distinct(projects, (p) => [p.managerId, p.managerName])} onChange={(pm) => setF({ ...f, pm })} /><Pick label="Any category" value={f.cat} options={Object.entries(CATEGORIES)} onChange={(cat) => setF({ ...f, cat })} /><Pick label="Any location" value={f.region} options={Object.entries(REGIONS)} onChange={(region) => setF({ ...f, region })} />
           {(f.q || f.state || f.pm || f.cat || f.region) && <button type="button" className="btn ghost sm" onClick={clear}>Clear filters</button>}
-          <span className="cap" role="status">{shown.length} of {projects.length}</span>
+          <span className="cap" role="status">{shown.length} of {listed.length}</span>{!asked && enquiries > 0 && <button type="button" className="link" onClick={() => setF({ ...f, state: "proposal" })}>{enquiries} enquir{enquiries > 1 ? "ies" : "y"} not listed</button>}
         </div>
         {shown.length === 0 ? <div className="card"><Empty icon="search" title="No project matches these filters"><button type="button" className="btn" onClick={clear}>Clear filters</button></Empty></div>
           : view === "table" ? <div className="card" style={{ paddingBlock: ".5rem" }}><ProjectTable projects={shown} today={today} /></div>

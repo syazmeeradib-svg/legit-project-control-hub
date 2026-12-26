@@ -3,7 +3,7 @@
 Version 1, 27 December 2026. It compares the product specification and its eight mock-ups with the application as built, and sets the order of work.
 Status words mean one thing here. **Built**: working and tested. **Partial**: part of it works. **Not built**: nothing to show yet.
 
-**Main decision: extend the existing application. Do not rebuild.** The database, history, costs and payments already follow the rules the specification asks for. What was missing is department visibility, the approval chain, files and Sales.
+**Main decision: extend the existing application. Do not rebuild.** The database, history, costs and payments already follow the rules the specification asks for. What was missing at the start was department visibility, the approval chain, files and Sales.
 
 ---
 
@@ -13,7 +13,7 @@ Status words mean one thing here. **Built**: working and tested. **Partial**: pa
 |---|---|---|---|
 | M01 Dashboard | **Built** (wave 1) | One row per project: sales, design, procurement, site and overall %, client payment, next milestone, health with its reason. Six filters, search, attention counts, next milestones, alerts, purchases waiting for you | "Over budget" alert, which needs wave 4 |
 | M02 Projects | **Partial** | Registration, automatic ID, client, contract, team, programme, field-by-field history (who, old, new, when), documents | Client contacts as a list, client address, page tabs |
-| M03 Sales | **Not built** | Sales person per project; client changes with price and approval proof | Pipeline, client quotation, client BOQ, requests |
+| M03 Sales | **Built** (wave 4, first part) | Enquiries, a pipeline worked out from the records, client quotation with BOQ and revisions, Boss approval, the client's answer, budget from the accepted BOQ, client changes, reasons for lost jobs | Client invoices, which wait for the accountant |
 | M04 Design | **Built** (waves 1 and 3) | Team cards with load, design stages with dates, by-stage, workload and timeline views, design items, drawing register with revisions, internal check and the client's answer | Client's own sign-in to comment, not planned |
 | M05 Procurement | **Built** (wave 2) | Material request, quotations side by side, recommendation, Finance review, Boss approval with cover by the coordinator, supplier's file on each quotation, purchase order, part and rejected deliveries, returns, late deliveries, budget check | Vendor confirmation as its own step |
 | M06 Site | **Built** (wave 3) | Contractor schedule with seven steps, readiness and handover checklists, defects with photos, handover record, client changes, site issues, WhatsApp message | Daily site report |
@@ -126,7 +126,8 @@ erDiagram
 | 1, done | `company_profile`, profile picture, department of a milestone, design stages, `project_signals()` | Everything is an addition. The previous version of the app still runs on the new database |
 | 2, done | `purchase_requests`, `purchase_request_lines`, `supplier_quotes`, `supplier_quote_lines`, `purchase_decisions`, `approval_cover`, `supplier_returns`, three roles, the small-purchase limit | New tables. Orders made before the change keep working without a request. The previous version still reads the new database, but cannot issue an order there |
 | 3, done | `site_contractors`, `contractor_dates`, `site_checks`, `defects`, `handovers`, `file_parts`; new columns on `project_documents` and `design_revisions` | Everything is an addition. Existing site issues stay where they are; defects link to them |
-| 4 | `client_quotes`, `client_quote_lines`, `supplier_bills`, `supplier_payments`, `client_invoices` | New tables |
+| 4, first part | `client_quotes`, `client_quote_lines`, `client_quote_costs`, `client_quote_decisions`; the project status `proposal`; new columns on `projects`, `project_budget_lines` and `project_milestones` | Enquiries become active or are closed, then the tables can go. The unused status value stays, which does no harm |
+| 4, second part | `supplier_bills`, `supplier_payments`, `client_invoices` | New tables |
 | 5 | Editable `role_permissions`, login reset tokens | Current role set is the default |
 | 6 | `companies`, a company on every record | Rehearsed on a copy of live first |
 
