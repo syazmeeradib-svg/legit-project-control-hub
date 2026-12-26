@@ -169,7 +169,7 @@ Each wave ends with something usable, passes every test, and goes live only afte
 
 | Wave | Delivers | You decide before it starts |
 |---|---|---|
-| **1. Command centre** (built, awaiting release) | One-row dashboard, design team and stages, company profile, profiles, new theme | Settled |
+| **1. Command centre** (released) | One-row dashboard, design team and stages, company profile, profiles, new theme | Settled |
 | **2. Purchase approval** | Material request, 2–3 quotations side by side, recommendation, finance review, boss approval, PO, returns | Stand-in for the Boss is settled: the Project Coordinator. Still open: who is Finance |
 | **3. Site and files** | Private storage, contractor schedule on the master timeline, readiness checklist, defects with photos, VO request, drawing register | Storage budget; defect liability period |
 | **4. Sales and money** | Pipeline, client quotation and BOQ to budget, supplier bills, actual cost, client invoices, cost curve | Accountant's view on SST, retention and progress claims |

@@ -5,7 +5,7 @@ Rule for every wave: use the existing project ID, add a numbered migration, exte
 
 | Wave | Delivers | State |
 |---|---|---|
-| 1 | Command centre, design team and stages, company profile, profiles | Built and tested |
+| 1 | Command centre, design team and stages, company profile, profiles | Released |
 | 2 | Material request, quotations, finance review, boss approval, returns | Next |
 | 3 | File storage, contractor schedule, readiness, defects, VO, drawings | Planned |
 | 4 | Sales pipeline, client BOQ, supplier bills, actual cost, client invoices | Planned |

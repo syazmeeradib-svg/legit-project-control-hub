@@ -4,8 +4,7 @@ Updated 27 December 2026. `main` is the released version and deploys by itself w
 This file is public. Details of the live database and security notes are in `docs/internal/`, which stays out of Git.
 
 ## Status
-- **Released on `main`**: costs, procurement and data integrity, migrations 0008 to 0011.
-- **On `develop`, built and tested, not released**: wave 1 of the [product plan](docs/PRODUCT-PLAN.md), migration 0012.
+Everything below is released on `main` as of 27 December 2026. Migrations 0008 to 0012 are on the live database. After the release the live structure was compared with the tested copy: identical, with earlier records unchanged. Waves 2 to 6 of the [product plan](docs/PRODUCT-PLAN.md) are not built.
 
 ## Wave 1: command centre
 - Dashboard with one row per project: sales, design, procurement, site, overall, client payment, next milestone and health with its reason.
@@ -13,7 +12,7 @@ This file is public. Details of the live database and security notes are in `doc
 - Settings: my profile with a picture, team editing, account history, company profile. Company name, system name and project ID prefix are data.
 - New theme. The side-scrolling project view moved from the dashboard to Projects.
 
-**To release**: backup, apply 0012, run `db/demo-design.sql` if the demo workspace is in use, deploy, check. 0012 adds only; the previous version of the app was run against it and passed its own browser tests. To go back, deploy the previous version and leave the database as it is.
+**To go back**: deploy the previous version and leave the database as it is. 0012 adds only; the previous version was run against it and passed its own browser tests.
 
 ## How it fits together
 See [Architecture](docs/ARCHITECTURE.md). In short: the browser holds no project data, server actions check sign-in and input, and the database enforces permissions, money rules and history. A new module follows the same path: numbered migration, `lib/*-queries.ts`, `lib/*-actions.ts` on top of `lib/edit.ts`, screens, tests.
@@ -68,7 +67,7 @@ The change is about 75 files. The ones to read first:
 | Margin excludes own staff and overheads | Those costs are not in the system, and the screens say so |
 
 ## Test results
-Run on 27 December 2026 on `develop`:
+Run on 27 December 2026 before the release:
 
 | Check | Result |
 |---|---|
@@ -93,6 +92,5 @@ Not tested: a real iPhone, Safari and the office TV.
 No known defect is open from the review.
 
 ## Next, in order
-1. Release wave 1.
-2. Wave 2 of the [product plan](docs/PRODUCT-PLAN.md): material request, quotations, finance review, boss approval, returns.
-3. Wave 3 starts with file storage, because photos, drawings and quotations all need it.
+1. Wave 2 of the [product plan](docs/PRODUCT-PLAN.md): material request, quotations, finance review, boss approval, returns.
+2. Wave 3 starts with file storage, because photos, drawings and quotations all need it.
