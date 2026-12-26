@@ -9,12 +9,12 @@ Phone / PC ── HTTPS ── Cloudflare Worker (the app) ── Hyperdrive (ho
 ## Once, by the account owner
 1. Create a Cloudflare account, turn on two-factor sign-in, and choose Workers Paid.
 2. Put this code in a **private** GitHub repository.
-3. Have the `id_cos_owner` database password ready. If nobody has it, reset it in Supabase. A reset disconnects any other app that still uses it.
-4. In Cloudflare, create a Hyperdrive configuration for the Supabase database:
-   - User `id_cos_owner`, database `postgres`, host and port from Supabase > Connect. Try the direct connection first; if Cloudflare cannot reach it, use the session pooler, where the user is `id_cos_owner.<project ref>`.
-   - **Turn query caching off.** Otherwise a deactivated account could keep working for a while.
-5. Copy the Hyperdrive ID into `wrangler.jsonc` in place of `PASTE_HYPERDRIVE_ID`. The ID is not a password.
-6. In Cloudflare, create a Worker from the GitHub repository. Build command `npm run cf:build`, deploy command `npx opennextjs-cloudflare deploy`.
+3. Give the database login `hub_web` a new random password in the Supabase SQL editor. This login is used by this app only, so changing it never affects another app.
+4. In Cloudflare, create the Hyperdrive configuration `legit-hub-db`: user `hub_web`, database `postgres`, Supabase's direct connection. **Query caching must be off.** Otherwise a deactivated account could keep working for a while.
+5. Put the Hyperdrive ID in `wrangler.jsonc`. The ID is not a password.
+6. In Cloudflare, create a Worker from the GitHub repository, named `legit-project-control-hub`. Build command `npm run cf:build`, deploy command `npx opennextjs-cloudflare deploy`. Turn builds for other branches off: a preview would use the live database.
+
+To stop the app at once: `alter role hub_web nologin;` in the SQL editor.
 
 Never put the database password in GitHub, in chat or in `wrangler.jsonc`. It belongs only in Hyperdrive.
 
