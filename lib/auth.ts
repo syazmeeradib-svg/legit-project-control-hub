@@ -9,13 +9,14 @@ import { hashPassword, verifyPassword } from "./password";
 
 const COOKIE = "lpch_session";
 const WORKSPACE = "lpch_workspace";
+const ACT = "lpch_act";
 const DAYS = 14;
 const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
 let dummy: Promise<string> | undefined;
 
 export type SessionUser = {
   id: string; name: string; email: string; role: string; roleName: string; jobTitle: string | null;
-  department: string | null; mustChange: boolean; canEdit: boolean; isAdmin: boolean; canSeeCost: boolean; canBuy: boolean; canLeadDesign: boolean; canDesign: boolean; phone: string | null; pic: string | null;
+  department: string | null; mustChange: boolean; canEdit: boolean; isAdmin: boolean; canSeeCost: boolean; canBuy: boolean; canLeadDesign: boolean; canDesign: boolean; canReview: boolean; canApprove: boolean; canCover: boolean; acting: string | null; phone: string | null; pic: string | null;
 };
 
 export async function signIn(email: string, password: string): Promise<{ error: string } | { ok: true }> {
@@ -40,26 +41,45 @@ export async function signOut() {
   const token = jar.get(COOKIE)?.value;
   if (token) await ownerSql()`delete from app_private.sessions where token_hash = ${hashToken(token)}`;
   jar.delete(COOKIE);
+  jar.delete(ACT);
 }
 
-export const currentUser = cache(async (): Promise<SessionUser | null> => {
-  const token = (await cookies()).get(COOKIE)?.value;
-  if (!token) return null;
-  const [u] = await ownerSql()`
-    select e.id, e.full_name as name, e.email, e.role_code as role, r.name as "roleName", e.job_title as "jobTitle",
+const columns = (sql: ReturnType<typeof ownerSql>) => sql` e.id, e.full_name as name, e.email, e.role_code as role, r.name as "roleName", e.job_title as "jobTitle",
       d.name as department, c.must_change as "mustChange",
       exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'core.projects.manage') as "canEdit",
       exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'core.team.manage') as "isAdmin",
       e.role_code <> 'viewer' and (coalesce(d.name in ('Accounts','Admin & Purchasing'), false) or exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'cost.view')) as "canSeeCost",
       e.role_code <> 'viewer' and (coalesce(d.name = 'Admin & Purchasing', false) or exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'cost.manage')) as "canBuy",
       exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'design.manage') as "canLeadDesign",
-      exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'design.contribute') as "canDesign", e.phone, e.avatar as pic
+      exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'design.contribute') as "canDesign",
+      e.role_code <> 'viewer' and (coalesce(d.name = 'Accounts', false) or exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'purchase.review')) as "canReview",
+      exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'purchase.approve') as "canApprove",
+      exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'purchase.cover') as "canCover", e.phone, e.avatar as pic`;
+export const currentUser = cache(async (): Promise<SessionUser | null> => {
+  const jar = await cookies(), token = jar.get(COOKIE)?.value;
+  if (!token) return null;
+  const sql = ownerSql(), [u] = await sql`select ${columns(sql)}
     from app_private.sessions s join public.employees e on e.id = s.employee_id
     join app_private.credentials c on c.employee_id = e.id
     join public.roles r on r.code = e.role_code left join public.departments d on d.id = e.department_id
     where s.token_hash = ${hashToken(token)} and s.expires_at > now() and e.is_active`;
-  return (u as SessionUser) ?? null;
+  if (!u) return null;
+  // Demo data only: an admin may look through the eyes of a demo person, to show each step of a workflow with one login. The database treats
+  // them as that person, and a demo person can never reach live records, accounts or the company profile (0013, check_actor and check_side).
+  const as = jar.get(ACT)?.value ?? "";
+  if (as && u.isAdmin && !u.mustChange && (await isDemoWorkspace()) && /^[0-9a-f-]{36}$/.test(as)) {
+    const [a] = await sql`select ${columns(sql)} from public.employees e join public.roles r on r.code = e.role_code left join public.departments d on d.id = e.department_id left join app_private.credentials c on c.employee_id = e.id where e.id = ${as} and e.is_demo and e.is_active`;
+    if (a) return { ...(a as SessionUser), mustChange: false, isAdmin: false, acting: u.name };
+  }
+  return { ...(u as SessionUser), acting: null };
 });
+/** Only a real admin in the demo workspace. An empty id returns to their own account. */
+export async function actAs(id: string) {
+  const jar = await cookies();
+  if (!id) { jar.delete(ACT); return; }
+  const me = await currentUser();
+  if (me && (me.isAdmin || me.acting) && (await isDemoWorkspace())) jar.set(ACT, id, { sameSite: "lax", httpOnly: true, secure: process.env.NODE_ENV === "production", path: "/", maxAge: 86400 });
+}
 
 export async function requireUser() {
   const user = await currentUser();
@@ -99,5 +119,6 @@ export async function setInitialPassword(actorId: string, employeeId: string, pa
 /** Live and demo records are never shown together: every query takes this flag. */
 export const isDemoWorkspace = cache(async () => (await cookies()).get(WORKSPACE)?.value === "demo");
 export async function setWorkspace(demo: boolean) {
+  if (!demo) (await cookies()).delete(ACT);
   (await cookies()).set(WORKSPACE, demo ? "demo" : "live", { sameSite: "lax", httpOnly: true, secure: process.env.NODE_ENV === "production", path: "/", maxAge: 86400 * 90 });
 }

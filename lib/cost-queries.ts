@@ -56,18 +56,6 @@ export const getProjectCosts = (code: string) => scoped(async (sql, demo) => {
   return { cost, lines: await budget(sql, demo, code), orders: await purchases(sql, demo, code), changes: [...changes] };
 });
 
-/** Everything the order form needs for one project. */
-export const getOrderOptions = (code: string) => scoped(async (sql, demo) => {
-  const [p] = await sql`select id, name from projects where project_code = ${code} and is_demo = ${demo} and status <> 'cancelled'`;
-  if (!p) return null;
-  const tasks = await sql<{ id: string; title: string; due: string | null }[]>`select t.id, t.title, t.due_date as due from project_tasks t where t.project_id = ${p.id} and t.category = 'procurement' and t.status not in ('completed','cancelled')
-    and not exists (select from purchase_orders o where o.task_id = t.id and o.status <> 'cancelled') order by t.due_date`;
-  const suppliers = await sql<{ id: string; name: string }[]>`select id, name from suppliers where is_demo = ${demo} and is_active order by name`;
-  return { code, name: p.name as string, lines: await budget(sql, demo, code), tasks: [...tasks], suppliers: [...suppliers] };
-});
-export const getOrderProjects = () => scoped(async (sql, demo) => [...(await sql<{ code: string; name: string; lines: number }[]>`
-  select project_code as code, name, lines from project_costs where is_demo = ${demo} and status in ('active','on_hold') order by name`)]);
-
 export const getPurchase = (id: string) => scoped(async (sql, demo) => {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const [order] = await purchases(sql, demo, null, id);

@@ -150,59 +150,6 @@ export async function saveSupplier(supplierId: string | null, _: FormState, f: F
 }
 
 // Orders -------------------------------------------------------------------------------------------
-type Line = { budget: string; description: string; qty: string; unit: string; price: string; tax: string };
-function readOrder(f: FormData) {
-  const fields: Record<string, string> = {}, kind = text(f, "kind"), supplier = text(f, "supplier"), supplierName = text(f, "supplierName", 160), expected = text(f, "expected"), receipt = text(f, "receiptRef", 80), task = text(f, "task");
-  let raw: Line[] = [];
-  try { const v = JSON.parse(String(f.get("lines") ?? "[]")); if (Array.isArray(v)) raw = v.slice(0, 61); } catch { /* reported below as no lines */ }
-  const s = (v: unknown, max: number) => String(v ?? "").replaceAll("\0", "").trim().slice(0, max);
-  const lines = raw.map((l, i) => {
-    const o = { budget: s(l.budget, 36), description: s(l.description, 200), qty: decimal(s(l.qty, 20), 9), unit: s(l.unit, 20), price: decimal(s(l.price, 20)), tax: s(l.tax, 20) ? decimal(s(l.tax, 20)) : "0" };
-    if (!isUuid(o.budget)) fields[`${i}.budget`] = "Choose the budget line.";
-    if (o.description.length < 2) fields[`${i}.description`] = "Describe the item.";
-    if (!o.qty || Number(o.qty) <= 0) fields[`${i}.qty`] = "Above zero.";
-    if (!o.unit) fields[`${i}.unit`] = "Enter a unit.";
-    if (o.price === null) fields[`${i}.price`] = "Enter an amount.";
-    if (o.tax === null) fields[`${i}.tax`] = "Enter an amount.";
-    return o;
-  });
-  if (!lines.length) fields.lines = "Add at least one line.";
-  if (lines.length > 60) fields.lines = "One order can hold 60 items. Split the rest into another order.";
-  if (!Object.hasOwn(PO_KINDS, kind)) fields.kind = "Choose a type.";
-  if (supplier === "new" ? supplierName.length < 2 : !isUuid(supplier)) fields[supplier === "new" ? "supplierName" : "supplier"] = supplier === "new" ? "Enter the company name." : "Choose a supplier.";
-  if (expected && !isDate(expected)) fields.expected = "Enter a valid date.";
-  if (kind === "supply" && !expected) fields.expected = "When should the goods arrive?";
-  if (kind === "direct" && receipt.length < 2) fields.receiptRef = "Enter the receipt or invoice number.";
-  return { fields, lines, v: { kind, supplier, supplierName, expected, receipt, task: isUuid(task) ? task : null, notes: text(f, "notes", 1000) } };
-}
-/** Saves a draft. Nothing is committed until the order is issued. */
-export async function saveOrder(code: string, orderId: string | null, _: FormState, f: FormData): Promise<FormState> {
-  const { fields, lines, v } = readOrder(f);
-  if (Object.keys(fields).length) return { error: "Check the highlighted fields.", fields };
-  let id = orderId ?? "";
-  const r = await run(f, "buy", async (sql, me, demo) => {
-    const p = await project(sql, code, demo);
-    id = orderId ?? newId(f);
-    if (orderId) {
-      const [o] = isUuid(orderId) ? await sql`select status, ${version(sql, "o")} as version from purchase_orders o where o.id = ${orderId} and o.project_id = ${p.id} for update` : [];
-      if (!o) return { error: "This order no longer exists." };
-      if (o.status !== "draft") return { error: "This order has been issued. Add an adjustment instead." };
-      if (o.version !== text(f, "version")) return edit.stale(sql, orderId, me);
-    } else { const [sent] = await sql`select 1 from purchase_orders where id = ${id}`; if (sent) return; }
-    let supplier = v.supplier;
-    if (supplier === "new") {
-      const [s] = await sql`select id from suppliers where is_demo = ${demo} and lower(trim(name)) = lower(${v.supplierName})`;
-      supplier = s?.id ?? (await sql`insert into suppliers ${sql({ name: v.supplierName, kind: v.kind === "subcontract" ? "subcontractor" : "supplier", is_demo: demo, created_by: me })} returning id`)[0].id;
-    }
-    const row = { supplier_id: supplier, kind: v.kind, expected_on: v.kind === "direct" ? null : orNull(v.expected), task_id: v.task, receipt_ref: v.kind === "direct" ? v.receipt : null, notes: orNull(v.notes) };
-    if (orderId) { await sql`update purchase_orders set ${sql(row)} where id = ${id}`; await sql`delete from purchase_order_lines where po_id = ${id}`; }
-    else await sql`insert into purchase_orders ${sql({ id, project_id: p.id, is_demo: demo, created_by: me, ...row })}`;
-    for (const [i, l] of lines.entries()) await sql`insert into purchase_order_lines ${sql({ po_id: id, project_id: p.id, budget_line_id: l.budget, description: l.description, qty: l.qty, unit: l.unit, unit_price: l.price, tax: l.tax, sort: i, created_by: me })}`;
-  });
-  if (r?.error || r?.fields) return r;
-  redirect(`/procurement/${id}`);
-}
-
 /** Shared by every step on one order. */
 const onOrder = (f: FormData | null, id: string, need: "buy" | "edit", work: (sql: Tx, me: string, o: { id: string; projectId: string; no: string | null; kind: string; status: string; supplier: string; version: string; demo: boolean }) => Promise<FormState | void>) =>
   run(f, need, async (sql, me, demo) => {
@@ -211,15 +158,6 @@ const onOrder = (f: FormData | null, id: string, need: "buy" | "edit", work: (sq
     return work(sql, me, { ...o, demo } as never);
   });
 
-export async function issueOrder(id: string, _: FormState, f: FormData): Promise<FormState> {
-  return onOrder(f, id, "buy", async (sql, me, o) => {
-    if (o.status !== "draft") return { ok: "Order issued." };
-    if (o.version !== text(f, "version")) return edit.stale(sql, id, me); // somebody edited the draft after this total was shown
-    const [n] = await sql`update purchase_orders set status = ${o.kind === "direct" ? "closed" : "issued"}, over_reason = ${orNull(text(f, "overReason"))} where id = ${id} returning po_no, over_reason`;
-    await log(sql, o.projectId, me, "purchase.issued", `${o.kind === "direct" ? "recorded a purchase" : "issued an order"} to ${o.supplier}: ${n.po_no}`);
-    return { ok: o.kind === "direct" ? `${n.po_no} recorded.` : `${n.po_no} issued.` };
-  });
-}
 export async function deleteDraft(id: string): Promise<FormState> {
   let code = "";
   const r = await onOrder(null, id, "buy", async (sql) => {
@@ -270,10 +208,14 @@ export async function adjustOrder(id: string, _: FormState, f: FormData): Promis
   if (Object.keys(fields).length) return { fields };
   return onOrder(f, id, "buy", async (sql, me, o) => {
     const less = text(f, "direction") === "less";
-    const [added] = await sql`insert into purchase_order_lines ${sql({ id: newId(f), po_id: id, project_id: o.projectId, budget_line_id: budget, description: less ? "Reduction" : "Addition", qty: 1, unit: "lot", unit_price: `${less ? "-" : ""}${amount}`, is_adjustment: true, reason, sort: 999, created_by: me })} on conflict (id) do nothing returning id`;
+    if (!less) { // more money goes the same way as any purchase
+      const id2 = newId(f), [sent] = await sql`select 1 from purchase_requests where id = ${id2}`;
+      if (!sent) { await sql`select app.request_increase(${id2}, ${id}, ${budget}, ${amount}, ${reason}, ${orNull(text(f, "overReason"))})`; await log(sql, o.projectId, me, "request.added", `asked for a price increase on ${o.no}`); }
+      return { ok: "Sent to Finance. The order changes once it is approved." };
+    }
+    const [added] = await sql`insert into purchase_order_lines ${sql({ id: newId(f), po_id: id, project_id: o.projectId, budget_line_id: budget, description: "Reduction", qty: 1, unit: "lot", unit_price: `-${amount}`, is_adjustment: true, reason, sort: 999, created_by: me })} on conflict (id) do nothing returning id`;
     if (added) await log(sql, o.projectId, me, "purchase.adjusted", `adjusted ${o.no} with ${o.supplier}`);
-    const [b] = await sql`select committed > budget as over from budget_line_costs where id = ${budget}`;
-    return { ok: `Adjustment of ${rm(Number(amount))} recorded.${!less && b?.over ? " This budget line is now over budget, and management was told." : ""}` };
+    return { ok: `Adjustment of ${rm(Number(amount))} recorded.` };
   });
 }
 

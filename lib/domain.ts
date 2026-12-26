@@ -63,7 +63,7 @@ export type WorkRow = {
 export type PaymentRow = { id: string; title: string; projectCode: string; projectName: string; due: string | null; amount: number; received: number };
 export type AlertRow = { key: string; tone: Tone; kind: string; text: string; href: string };
 export type ActivityRow = { id: string; actor: string; summary: string; action: string; at: string; projectCode: string | null };
-export type NoticeRow = { id: string; kind: string; title: string; at: string; read: boolean; projectCode: string | null };
+export type NoticeRow = { id: string; kind: string; title: string; at: string; read: boolean; projectCode: string | null; ref?: string | null };
 
 export type DashboardData = {
   today: string;
@@ -208,3 +208,29 @@ export const money = (s: string) => {
 };
 /** A real calendar day in this century: 30 February and the year 0207 are refused. */
 export const isDate = (s: string) => { const d = /^20\d{2}-\d{2}-\d{2}$/.test(s) ? new Date(`${s}T00:00:00Z`) : null; return !!d && !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s; };
+
+// Purchase approval ----------------------------------------------------------------------------------
+export type ReqStatus = "open" | "review" | "approval" | "approved" | "ordered" | "rejected" | "cancelled";
+export const REQ_STATES: Record<ReqStatus, [label: string, tone: Tone]> = { open: ["Getting quotations", "pending"], review: ["With Finance", "progress"], approval: ["With the Boss", "progress"], approved: ["Approved, to order", "gold"], ordered: ["Ordered", "done"], rejected: ["Not approved", "critical"], cancelled: ["Cancelled", "idle"] };
+export type RequestRow = {
+  id: string; no: string; title: string; kind: PoKind; status: ReqStatus; increase: boolean; projectCode: string; projectName: string; neededBy: string | null; items: string; at: string;
+  taskId: string | null; requestedBy: string; requestedById: string; approvedBy: string | null; approvedFor: string | null; lastNote: string | null; lastNoteBy: string | null; orderId: string | null; waits: boolean; quotes: number; supplier: string | null; amount: number | null;
+};
+export type RequestLine = { id: string; description: string; qty: number; unit: string; budgetLineId: string | null };
+export type Quote = { id: string; supplierId: string; supplier: string; ref: string | null; on: string | null; deliver: string | null; terms: string | null; note: string | null; version: string; total: number; prices: Record<string, { price: number; tax: number }> };
+export const DECISIONS = { recommended: "Recommended", reviewed: "Reviewed", approved: "Approved", sent_back: "Sent back", rejected: "Not approved", taken_back: "Taken back", cancelled: "Cancelled", ordered: "Ordered" } as const;
+export type Decision = { id: string; action: keyof typeof DECISIONS; by: string; for: string | null; note: string | null; amount: number | null; at: string };
+export type RequestDetail = RequestRow & {
+  version: string; note: string | null; task: string | null; quoteId: string | null; reason: string | null; overReason: string | null; how: "boss" | "cover" | "limit" | null; orderNo: string | null; increaseOf: string | null; increaseNo: string | null;
+  recommendedBy: string | null; recommendedById: string | null; recommendedAt: string | null; reviewedBy: string | null; reviewedById: string | null; reviewedAt: string | null; approvedAt: string | null;
+};
+/** Where the money of a request goes: the budget line, what is committed, and what other requests on their way will add. */
+export type Charge = { id: string; trade: string; description: string; budget: number; committed: number; pending: number };
+export type ReturnRow = { id: string; status: "reported" | "returned" | "closed"; arrived: boolean; orderId: string; orderNo: string | null; supplier: string; projectCode: string; projectName: string; item: string; unit: string; qty: number; problem: string; by: string; on: string; returnedOn: string | null; ref: string | null; outcome: "replaced" | "credited" | null; closeNote: string | null; closedBy: string | null };
+export const returnState = (r: Pick<ReturnRow, "status" | "arrived" | "outcome">): [label: string, tone: Tone] => r.status === "closed" ? [r.outcome === "credited" ? "Closed, credited" : "Closed, replaced", "done"] : r.arrived ? ["Replacement received", "gold"] : r.status === "returned" ? ["Replacement pending", "progress"] : ["Defect reported", "critical"];
+/** The other quotations beside the chosen one, in one line for whoever reviews or approves. */
+export function compareQuotes(quotes: Pick<Quote, "id" | "total" | "supplier">[], chosen: string | null) {
+  const pick = quotes.find((q) => q.id === chosen); if (!pick) return null;
+  const low = quotes.reduce((a, q) => (q.total < a.total ? q : a), pick), more = sen(pick.total - low.total);
+  return { count: quotes.length, more, text: quotes.length === 1 ? "Only one quotation" : more > 0 ? `${rm(more)} more than the lowest, ${low.supplier}` : `Lowest of ${quotes.length} quotations`, low: low.supplier };
+}

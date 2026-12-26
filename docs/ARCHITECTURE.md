@@ -48,6 +48,23 @@ Budget line (trade, qty, unit cost)        what we plan to spend
 - **Designer load** is running designs against the number that person can carry, set in Settings.
 - **Company name, system name and project ID prefix** are one row in `company_profile`.
 
+## Purchase approval, added by 0013
+```
+Request -> quotations -> recommendation -> Finance -> Boss (or cover) -> purchase order -> delivery -> return
+open                                      review     approval            approved -> ordered
+```
+- **An order can be issued only from an approved request**, at the approved supplier, items and prices. The database refuses anything else. Things already bought go through the same steps and are recorded as such.
+- **Nobody approves what they asked for, recommended or reviewed**, whatever roles they hold. System Admin cannot review or approve.
+- **Cover**: the Boss sets the days. On those days the Project Coordinator approves for the Boss, and the record says so. Outside them it is refused.
+- **Any change after sending** (supplier, price, quantity) takes the request back to quotations and cancels what was given.
+- **Small-purchase limit** is RM0, so everything goes to the Boss. Only someone who approves purchases can change it.
+- **A price increase on an issued order** is a request of its own and goes through Finance and the Boss. A decrease does not.
+- **Each step is a row in `purchase_decisions`** with the person, the amount and the reason. The app has no right to change or delete one.
+- **Rejected goods open a return by themselves.** It closes as replaced only when the replacement has arrived.
+- **Who is who**: Finance is the Finance role or the Accounts department; purchasing is the Procurement role or the Admin & Purchasing department; the Boss is the Management role.
+- **Trying it as someone else** works only for an administrator, in the demo set, as a demo person (`lib/auth.ts`). What is saved then carries the demo person's name.
+- Quotation prices follow the same rule as costs: people who may not see prices see the items and the step, never an amount.
+
 ## Business rules
 - **ID**: `LEGIT-YYYY-NNN`, assigned by the database (the prefix is set in Settings, Company), never reused or changed.
 - **Progress**: weighted milestones. Verified = full weight. Open = the share of its work items completed. Nobody types a percentage.

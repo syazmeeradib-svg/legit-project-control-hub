@@ -77,6 +77,8 @@ export const getDashboard = () => scoped(async (sql, demo): Promise<DashboardDat
     where p.is_demo = ${demo} and p.status = 'active' and o.status = 'issued' and o.kind = 'supply' and o.expected_on < ${today}
       and o.id in (select i.po_id from app.purchase_items(${demo}) i where i.accepted < i.qty) order by o.expected_on`)], ordered = new Set(lateOrders.map((o) => o.taskId));
 
+  const waits = [...(await sql<{ id: string; title: string; projectName: string; status: string; needed: string | null }[]>`select r.id, r.title, p.name as "projectName", r.status, r.needed_by as needed from purchase_requests r join projects p on p.id = r.project_id where r.id in (select app.purchase_inbox(${demo})) order by r.needed_by nulls last`)];
+
   const late = (d: string | null) => !!d && d < today;
   const activeProjects = list.filter((p) => p.status === "active");
   const of = (c: WorkCategory) => open.filter((w) => w.category === c);
@@ -89,6 +91,7 @@ export const getDashboard = () => scoped(async (sql, demo): Promise<DashboardDat
     ...activeProjects.filter((p) => p.delayDays === 0 && !isDated(p)).map((p): AlertRow => ({ key: `n${p.id}`, tone: "pending", kind: "Dates not set", text: `${p.name}, ${p.milestones ? `${p.undated} of ${p.milestones} milestones have no date` : "no milestones yet"}`, href: `/projects/${p.code}#programme` })),
     ...of("change_request").map((w): AlertRow => ({ key: `r${w.id}`, tone: late(w.due) ? "critical" : "pending", kind: `Client change, ${w.changeState}`, text: `${w.title}, ${w.projectName}`, href: `/projects/${w.projectCode}#work` })),
     ...of("permit").map((w): AlertRow => ({ key: `m${w.id}`, tone: late(w.due) ? "critical" : "pending", kind: "Permit", text: `${w.title}, ${w.projectName}`, href: `/projects/${w.projectCode}#work` })),
+    ...waits.map((r): AlertRow => ({ key: `q${r.id}`, tone: late(r.needed) ? "critical" : "pending", kind: { open: "Quotations needed", review: "For your review", approval: "For your approval" }[r.status] ?? "Ready to order", text: `${r.title}, ${r.projectName}`, href: `/procurement/requests/${r.id}` })),
     ...lateOrders.map((o): AlertRow => ({ key: `o${o.id}`, tone: "critical", kind: "Delivery late", text: `${o.no} from ${o.supplier}, ${o.projectName}, expected ${day(o.expected, false)}`, href: `/procurement/${o.id}` })),
     ...of("procurement").filter((w) => late(w.due) && !ordered.has(w.id)).map((w): AlertRow => ({ key: `p${w.id}`, tone: "critical", kind: "Material late", text: `${w.title}, ${w.projectName}`, href: `/projects/${w.projectCode}#work` })),
     ...of("client_approval").map((w): AlertRow => ({ key: `c${w.id}`, tone: "pending", kind: "Client approval", text: `${w.title}, ${w.projectName}`, href: `/projects/${w.projectCode}#work` })),
@@ -105,7 +108,8 @@ export const getDashboard = () => scoped(async (sql, demo): Promise<DashboardDat
     today, attention: [
       { label: "Site issues", n: of("site_issue").length, href: "/site", hot: of("site_issue").some((w) => w.priority === "urgent" || late(w.due)) },
       { label: "Design items", n: of("design").length, href: "/design?tab=items", hot: of("design").some((w) => late(w.due)) },
-      { label: "Late deliveries", n: lateOrders.length, href: "/procurement", hot: lateOrders.length > 0 },
+      { label: "Purchases waiting for you", n: waits.length, href: "/procurement?show=mine", hot: waits.some((r) => late(r.needed)) },
+      { label: "Late deliveries", n: lateOrders.length, href: "/procurement?tab=orders", hot: lateOrders.length > 0 },
       { label: "Client approvals", n: of("client_approval").length, href: "/work?type=client_approval", hot: of("client_approval").some((w) => late(w.due)) },
       { label: "Client changes", n: of("change_request").length, href: "/work?type=change_request", hot: of("change_request").some((w) => late(w.due)) },
       { label: "Overdue payments", n: pay.filter((p) => late(p.due)).length, href: "/payments", hot: pay.some((p) => late(p.due)) },
@@ -194,7 +198,7 @@ export const getFormOptions = () => scoped(async (sql, demo) => ({
 
 export const getNotices = () => scoped(async (sql, demo) => {
   await sql`select app.refresh_my_notifications(), app.refresh_purchase_notices()`;
-  return [...(await sql<NoticeRow[]>`select n.id::text, n.kind, n.title, to_char(n.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at, n.read_at is not null as read, p.project_code as "projectCode"
+  return [...(await sql<NoticeRow[]>`select n.id::text, n.kind, n.title, to_char(n.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at, n.read_at is not null as read, p.project_code as "projectCode", case when n.kind = 'purchase_request' then split_part(n.dedupe_key, ':', 2) end as ref
     from notifications n left join projects p on p.id = n.project_id where coalesce(p.is_demo, false) = ${demo} order by (n.read_at is not null), n.id desc limit 100`)];
 });
 

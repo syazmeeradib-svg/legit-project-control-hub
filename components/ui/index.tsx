@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { dueText, initials, projectLabel, projectTone, workLabel, workTone, type ProjectRow, type Tone, type WorkRow } from "@/lib/domain";
 import { Icon, type IconName } from "./icons";
-export { Icon };
+export { Icon, type IconName };
 
 export const Badge = ({ tone, children }: { tone: Tone; children: ReactNode }) => <span className={`badge t-${tone}${tone === "critical" ? " late" : ""}`}>{children}</span>;
 export const ProjectBadge = ({ p }: { p: ProjectRow }) => <Badge tone={projectTone(p)}>{projectLabel(p)}</Badge>;

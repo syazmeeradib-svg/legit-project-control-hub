@@ -11,11 +11,11 @@ Status words mean one thing here. **Built**: working and tested. **Partial**: pa
 
 | Module | Status | Works today | Missing against the specification |
 |---|---|---|---|
-| M01 Dashboard | **Built** (wave 1) | One row per project: sales, design, procurement, site and overall %, client payment, next milestone, health with its reason. Six filters, search, attention counts, next milestones, alerts | "Over budget" and "pending approvals" alerts, which need waves 2 and 4 |
+| M01 Dashboard | **Built** (wave 1) | One row per project: sales, design, procurement, site and overall %, client payment, next milestone, health with its reason. Six filters, search, attention counts, next milestones, alerts, purchases waiting for you | "Over budget" alert, which needs wave 4 |
 | M02 Projects | **Partial** | Registration, automatic ID, client, contract, team, programme, field-by-field history (who, old, new, when) | Client contacts as a list, client address, documents, page tabs |
 | M03 Sales | **Not built** | Sales person per project; client changes with price and approval proof | Pipeline, client quotation, client BOQ, requests |
 | M04 Design | **Partial** (wave 1) | Team cards with load, design stages with dates, by-stage, workload and timeline views, design items | Drawing register, upload, revisions, client feedback |
-| M05 Procurement | **Partial** | Suppliers, purchase orders, partial and rejected deliveries, late deliveries, budget check | Material request, quotation comparison, finance and boss approval, returns |
+| M05 Procurement | **Built** (wave 2) | Material request, quotations side by side, recommendation, Finance review, Boss approval with cover by the coordinator, purchase order, part and rejected deliveries, returns, late deliveries, budget check | Quotation files, which need the storage of wave 3; vendor confirmation as its own step |
 | M06 Site | **Partial** | Site issues, hold reasons, WhatsApp message to subcontractors | Contractor schedule, readiness checklist, defects with photos, VO request |
 | M07 Costs | **Partial** | Budget by trade, committed, expected cost, expected margin, reasons for going over | Actual cost, contingency, cost curve |
 | M08 Finance | **Partial** | Payment stages, receipts, void with reason, overdue | Client invoices, supplier bills, payments out |
@@ -109,7 +109,7 @@ erDiagram
   project_budget_lines ||--o{ purchase_request_lines : "charged to"
   purchase_requests ||--|{ purchase_request_lines : contains
   purchase_requests ||--o{ supplier_quotes : "2 to 3 vendors"
-  purchase_requests ||--o{ approvals : "finance, then boss or stand-in"
+  purchase_requests ||--o{ purchase_decisions : "every step, never edited"
   purchase_requests ||--o| purchase_orders : becomes
   purchase_orders ||--|{ purchase_order_lines : contains
   purchase_order_lines ||--o{ deliveries : received
@@ -124,7 +124,7 @@ erDiagram
 | Wave | Migration adds | Way back |
 |---|---|---|
 | 1, done | `company_profile`, profile picture, department of a milestone, design stages, `project_signals()` | Everything is an addition. The previous version of the app still runs on the new database |
-| 2 | `purchase_requests`, `purchase_request_lines`, `supplier_quotes`, `approvals`, `approval_cover`, `supplier_returns` | New tables. Orders made before the change keep working without a request |
+| 2, done | `purchase_requests`, `purchase_request_lines`, `supplier_quotes`, `supplier_quote_lines`, `purchase_decisions`, `approval_cover`, `supplier_returns`, three roles, the small-purchase limit | New tables. Orders made before the change keep working without a request. The previous version still reads the new database, but cannot issue an order there |
 | 3 | `files`, `site_contractors`, `contractor_dates`, `site_readiness`, `defects` | Existing site issues stay where they are; defects link to them |
 | 4 | `client_quotes`, `client_quote_lines`, `supplier_bills`, `supplier_payments`, `client_invoices` | New tables |
 | 5 | Editable `role_permissions`, login reset tokens | Current role set is the default |
@@ -170,7 +170,7 @@ Each wave ends with something usable, passes every test, and goes live only afte
 | Wave | Delivers | You decide before it starts |
 |---|---|---|
 | **1. Command centre** (released) | One-row dashboard, design team and stages, company profile, profiles, new theme | Settled |
-| **2. Purchase approval** | Material request, 2–3 quotations side by side, recommendation, finance review, boss approval, PO, returns | Stand-in for the Boss is settled: the Project Coordinator. Still open: who is Finance |
+| **2. Purchase approval** (built, waiting for release) | Material request, 2–3 quotations side by side, recommendation, finance review, boss approval, PO, returns | Stand-in for the Boss is settled: the Project Coordinator. Before real use: name the people who are Finance, Boss, coordinator and purchasing in Settings, Team |
 | **3. Site and files** | Private storage, contractor schedule on the master timeline, readiness checklist, defects with photos, VO request, drawing register | Storage budget; defect liability period |
 | **4. Sales and money** | Pipeline, client quotation and BOQ to budget, supplier bills, actual cost, client invoices, cost curve | Accountant's view on SST, retention and progress claims |
 | **5. Access and reports** | Configurable roles, own photo, password reset by email, PDF and Excel reports | Own domain and email service |
@@ -217,8 +217,8 @@ Rules the database enforces, whatever the role:
 
 | Level | Checks | Now |
 |---|---|---|
-| Database rules | Permissions, amounts to the sen, approvals, sign-off, demo separation, run as each role | 62 tests |
-| Browser | Real tasks from sign-in to history, including lost connection, double click and an old tab | 110 checks |
+| Database rules | Permissions, amounts to the sen, approvals, sign-off, demo separation, run as each role | 77 tests |
+| Browser | Real tasks from sign-in to history, including lost connection, double click and an old tab | 131 checks |
 | Hosting | The same browser checks on Cloudflare's own runtime | Every release |
 | Upgrade | New migration on a filled older database; every total compared before and after | Every migration |
 | Layout | Phone, tablet, laptop, TV: no sideways overflow, 44 px controls | Every release |
@@ -230,12 +230,12 @@ Rules the database enforces, whatever the role:
 |---|---|---|
 | Sales person set on a new project | One row on the dashboard | 1, passes |
 | Design set up, first stage completed | 5% design on both the dashboard and the project | 1, passes |
-| Material request raised and quoted | Finance is told; no money is committed | 2 |
-| Finance reviews, Boss approves | The person who raised it is refused if they try to approve | 2 |
-| Boss is away, Project Coordinator approves | Accepted within the dates of absence, refused outside them | 2 |
-| PO issued | Committed goes up by exactly the approved amount | 2 |
-| Site Supervisor receives part of the goods | Procurement % moves; the balance shows late after its date | 2 |
-| Defective goods returned and replaced | Accepted quantity is right; cost does not change | 2 |
+| Material request raised and quoted | Finance is told; no money is committed | 2, passes |
+| Finance reviews, Boss approves | The person who raised it is refused if they try to approve | 2, passes |
+| Boss is away, Project Coordinator approves | Accepted within the dates of absence, refused outside them | 2, passes |
+| PO issued | Committed goes up by exactly the approved amount | 2, passes |
+| Site Supervisor receives part of the goods | Procurement % moves; the balance shows late after its date | 2, passes |
+| Defective goods returned and replaced | Accepted quantity is right; cost does not change | 2, passes |
 | Supplier bill accepted | Committed falls and actual rises by the same amount | 4 |
 | Dashboard | Every figure above agrees with its own module | All |
 

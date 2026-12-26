@@ -20,10 +20,24 @@ async function setup(q: Q, me = who.admin, lock = true) {
   return { p: p.id as string, a, b, s: s.id as string };
 }
 type S = Awaited<ReturnType<typeof setup>>;
+const act = async (q: Q, id: string, run: () => PromiseLike<unknown>) => { const [b] = await q`select current_setting('app.employee_id', true) as id`; await q`select set_config('app.employee_id', ${id}, true)`; await run(); await q`select set_config('app.employee_id', ${b.id}, true)`; };
+/** A draft order behind an approved request. Orders need one since 0013; the approval itself is tested in approval.test.ts. */
 async function order(q: Q, x: S, budget: string, n: string, price: string, { kind = "supply", tax = "0", me = who.admin, task = null as string | null } = {}) {
-  const [o] = await q`insert into purchase_orders (project_id, is_demo, supplier_id, kind, expected_on, task_id, receipt_ref, created_by) values (${x.p}, true, ${x.s}, ${kind}, app.today() + 5, ${task}, ${kind === "direct" ? "INV-1" : null}, ${me}) returning id`;
+  const [r] = await q`insert into purchase_requests (project_id, is_demo, kind, title, requested_by) values (${x.p}, true, ${kind}, 'Goods', ${me}) returning id`;
+  const [i] = await q`insert into purchase_request_lines (request_id, project_id, description, qty, unit) values (${r.id}, ${x.p}, 'Goods', ${n}, 'nos') returning id`;
+  await act(q, who.buyer, async () => {
+    const [b] = await q`insert into supplier_quotes (request_id, project_id, is_demo, supplier_id, ref, created_by) values (${r.id}, ${x.p}, true, ${x.s}, 'INV-1', ${who.buyer}) returning id`;
+    await q`insert into supplier_quote_lines (quote_id, request_id, project_id, line_id, unit_price, tax) values (${b.id}, ${r.id}, ${x.p}, ${i.id}, ${price}, ${tax})`;
+    await q`select app.recommend_purchase(${r.id}, ${b.id}, 'Usual supplier', 'Known', ${q.json({ [i.id]: budget })})`; });
+  await act(q, who.accounts, () => q`select app.review_purchase(${r.id}, true, null)`); await act(q, who.boss, () => q`select app.decide_purchase(${r.id}, 'approve', null)`);
+  const [o] = await q`insert into purchase_orders (project_id, is_demo, supplier_id, kind, expected_on, task_id, receipt_ref, created_by, request_id) values (${x.p}, true, ${x.s}, ${kind}, app.today() + 5, ${task}, ${kind === "direct" ? "INV-1" : null}, ${me}, ${r.id}) returning id`;
   const [l] = await q`insert into purchase_order_lines (po_id, project_id, budget_line_id, description, qty, unit, unit_price, tax, created_by) values (${o.id}, ${x.p}, ${budget}, 'Goods', ${n}, 'nos', ${price}, ${tax}, ${me}) returning id`;
   return { o: o.id as string, l: l.id as string };
+}
+/** The bill came out higher: asked, reviewed, approved and recorded. */
+async function more(q: Q, x: S, o: string, amount: string, buyer = who.buyer) {
+  const id = randomUUID(); await act(q, buyer, () => q`select app.request_increase(${id}, ${o}, ${x.b}, ${amount}, 'Bill was higher', 'Known')`);
+  await act(q, who.accounts, () => q`select app.review_purchase(${id}, true, null)`); await act(q, who.boss, () => q`select app.decide_purchase(${id}, 'approve', null)`); await act(q, buyer, () => q`select app.order_purchase(${id}, null, null, null)`);
 }
 const issue = (q: Q, id: string, reason: string | null = null) => q`update purchase_orders set status = case kind when 'direct' then 'closed' else 'issued' end, over_reason = ${reason} where id = ${id} returning po_no, issued_by`;
 const got = (q: Q, x: S, r: { o: string; l: string }, accepted: string, { rejected = "0", me = who.admin, on = "2026-01-01", id = randomUUID() as string } = {}) => q`insert into deliveries (id, line_id, po_id, project_id, received_on, accepted, rejected, received_by) values (${id}, ${r.l}, ${r.o}, ${x.p}, ${on}, ${accepted}, ${rejected}, ${me})`;
@@ -121,13 +135,13 @@ test("the late delivery notice goes when the goods arrive, and returns if that i
 test("a reduction never makes a commitment negative, open or closed", () => as(who.admin, async (q) => {
   const x = await setup(q), adjust = (s: Q, o: string, amount: string, budget = x.b) => s`insert into purchase_order_lines (po_id, project_id, budget_line_id, description, qty, unit, unit_price, is_adjustment, reason) values (${o}, ${x.p}, ${budget}, 'Change', 1, 'lot', ${amount}, true, 'Agreed with supplier')`;
   const r = await order(q, x, x.b, "100", "100"); await issue(q, r.o); await got(q, x, r, "10"); await adjust(q, r.o, "-9000");
-  await refused(q, "23514", (s) => s`update purchase_orders set status = 'closed' where id = ${r.o}`); await adjust(q, r.o, "8000"); await q`update purchase_orders set status = 'closed' where id = ${r.o}`; assert.equal((await cost(q, x)).committed, "0.00");
+  await refused(q, "23514", (s) => s`update purchase_orders set status = 'closed' where id = ${r.o}`); await refused(q, "23514", (s) => adjust(s, r.o, "8000")); await more(q, x, r.o, "8000"); await q`update purchase_orders set status = 'closed' where id = ${r.o}`; assert.equal((await cost(q, x)).committed, "0.00");
   await refused(q, "23514", (s) => adjust(s, r.o, "-0.01")); const n = await order(q, x, x.b, "1", "500"); await issue(q, n.o); await refused(q, "23514", (s) => adjust(s, n.o, "-1", x.a));
 }));
 test("an adjustment over budget tells management", () => as(who.pm, async (q) => {
-  const x = await setup(q, who.pm), r = await order(q, x, x.b, "1", "1", { me: who.pm }); await issue(q, r.o); const add = (n: string) => q`insert into purchase_order_lines (po_id, project_id, budget_line_id, description, qty, unit, unit_price, is_adjustment, reason) values (${r.o}, ${x.p}, ${x.b}, 'Addition', 1, 'lot', ${n}, true, 'Bill was higher')`;
+  const x = await setup(q, who.pm), r = await order(q, x, x.b, "1", "1", { me: who.pm }); await issue(q, r.o);
   const told = async () => { await q`select set_config('app.employee_id', ${who.boss}, true)`; const n = await q`select title from notifications where kind = 'purchase_over' and project_id = ${x.p}`; await q`select set_config('app.employee_id', ${who.pm}, true)`; return n; };
-  await add("19999"); assert.equal((await told()).length, 0); await add("0.01"); const n = await told(); assert.equal(n.length, 1); assert.doesNotMatch(n[0].title, /19,?999|20,?000/);
+  await more(q, x, r.o, "19999"); assert.equal((await told()).length, 0); await more(q, x, r.o, "0.01"); const n = await told(); assert.equal(n.length, 1); assert.doesNotMatch(n[0].title, /19,?999|20,?000/);
 }));
 test("goods cannot be recorded on another order, project or workspace", () => as(who.admin, async (q) => {
   const x = await setup(q), y = await setup(q), a = await order(q, x, x.b, "10", "5"), b = await order(q, y, y.b, "10", "5"); await issue(q, a.o); await issue(q, b.o);
@@ -143,6 +157,7 @@ test("two orders issued at the same moment cannot both slip under the budget", a
   const go = (id: string) => sql.begin(async (q) => { await q`select set_config('app.employee_id', ${who.admin}, true)`; await q`set local role id_cos_app`; await issue(q, id); await q`select pg_sleep(0.2)`; });
   const out = await Promise.allSettled([go(r1.o), go(r2.o)]); assert.deepEqual(out.map((o) => o.status).sort(), ["fulfilled", "rejected"]); assert.equal(((out.find((o) => o.status === "rejected") as PromiseRejectedResult).reason as { code: string }).code, "LP002");
   // These orders had to be saved for real, so the project is taken out again. The browser tests count the demo projects.
-  await sql.begin(async (q) => { const tables = ["purchase_order_lines", "purchase_orders", "project_budget_lines", "projects"]; for (const t of tables) await q`alter table ${q(t)} disable trigger user`;
-    for (const t of [...tables.slice(0, 3), "notifications", "audit_log"]) await q`delete from ${q(t)} where project_id = ${x.p}`; await q`delete from projects where id = ${x.p}`; await q`delete from suppliers where id = ${x.s}`; for (const t of tables) await q`alter table ${q(t)} enable trigger user`; });
+  await sql.begin(async (q) => { const tables = ["purchase_order_lines", "purchase_orders", "purchase_requests", "purchase_request_lines", "supplier_quotes", "supplier_quote_lines", "project_budget_lines", "projects"]; for (const t of tables) await q`alter table ${q(t)} disable trigger user`;
+    await q`update purchase_requests set status = 'cancelled', quote_id = null where project_id = ${x.p}`;
+    for (const t of ["purchase_order_lines", "purchase_orders", "purchase_decisions", "supplier_quote_lines", "supplier_quotes", "purchase_request_lines", "purchase_requests", "project_budget_lines", "notifications", "audit_log"]) await q`delete from ${q(t)} where project_id = ${x.p}`; await q`delete from projects where id = ${x.p}`; await q`delete from suppliers where id = ${x.s}`; for (const t of tables) await q`alter table ${q(t)} enable trigger user`; });
 });

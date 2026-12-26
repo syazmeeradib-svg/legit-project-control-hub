@@ -4,7 +4,26 @@ Updated 27 December 2026. `main` is the released version and deploys by itself w
 This file is public. Details of the live database and security notes are in `docs/internal/`, which stays out of Git.
 
 ## Status
-Everything below is released on `main` as of 27 December 2026. Migrations 0008 to 0012 are on the live database. After the release the live structure was compared with the tested copy: identical, with earlier records unchanged. Waves 2 to 6 of the [product plan](docs/PRODUCT-PLAN.md) are not built.
+Everything below is released on `main` as of 27 December 2026. Migrations 0008 to 0012 are on the live database. After the release the live structure was compared with the tested copy: identical, with earlier records unchanged. Waves 3 to 6 of the [product plan](docs/PRODUCT-PLAN.md) are not built.
+
+**Wave 2, purchase approval, is on `develop` and not released.** It needs migration 0013 on the live database before `main` is pushed.
+
+## Wave 2: purchase approval (not released)
+- Request, quotations side by side, recommendation, Finance review, Boss approval, purchase order, returns. The rules are in [Architecture](docs/ARCHITECTURE.md).
+- Three roles: Procurement, Project coordinator, Finance. Settings has a page for who approves, the days the Boss is away and the small-purchase limit.
+- Ordering without a request is gone. Orders made before stay as they are. A draft order from the old version can only be deleted.
+- An administrator can try each step in the demo set as the person who does it, from the demo bar.
+- `db/demo-approval.sql` adds fictional requests at each step and removes the one old demo draft order.
+
+**To release**: back up, apply 0013, load `db/demo-approval.sql` if the demo set is there, push `main`.
+**To go back**: deploy the previous version and leave the database as it is. It was run on the 0013 database: its pages open and read correctly, but it cannot issue an order there.
+
+| Check on 27 December 2026 | Result |
+|---|---|
+| Database rules | 77 of 77 |
+| Browser: main, costs, approval, design | 67, 26, 21 and 17, all passed |
+| The same browser checks on Cloudflare's local runtime | All passed |
+| Upgrade of a filled 0012 database | Only roles, permissions and history rows changed. Structure identical to a new install |
 
 ## Wave 1: command centre
 - Dashboard with one row per project: sales, design, procurement, site, overall, client payment, next milestone and health with its reason.
@@ -63,7 +82,7 @@ The change is about 75 files. The ones to read first:
 | Budget by trade, not a full BOQ | 10 to 30 lines get filled in. A BOQ of hundreds would not, and margin only needs the trade totals |
 | "Committed" means ordered, not billed or paid | Orders are the earliest honest cost figure. Supplier bills come next |
 | Issued orders are frozen, corrected by adjustment lines | The history of what was agreed must survive |
-| No approval limit on orders yet | The company has not set one. Going over budget asks for a reason instead |
+| Every purchase goes to the Boss | The small-purchase limit is RM0 until the Boss sets one |
 | Margin excludes own staff and overheads | Those costs are not in the system, and the screens say so |
 
 ## Test results
@@ -83,7 +102,7 @@ Not tested: a real iPhone, Safari and the office TV.
 
 ## Outstanding
 - Supplier bills, subcontractor claims and retention do not exist yet. "Committed" is the nearest figure.
-- No approval chain on purchase orders. It is wave 2.
+- Quotations are typed in. The supplier's PDF can be attached once file storage exists.
 - A reversed client change cannot be brought back. Add a new change request instead.
 - Drawings and photos are links. There is no file storage.
 - Open security and backup tasks are listed in `docs/internal/SECURITY-NOTES.md`, outside Git.
@@ -92,5 +111,5 @@ Not tested: a real iPhone, Safari and the office TV.
 No known defect is open from the review.
 
 ## Next, in order
-1. Wave 2 of the [product plan](docs/PRODUCT-PLAN.md): material request, quotations, finance review, boss approval, returns.
+1. Release wave 2, then name the real Finance, Boss, coordinator and purchasing people in Settings, Team.
 2. Wave 3 starts with file storage, because photos, drawings and quotations all need it.
