@@ -16,12 +16,29 @@ Browser / PWA ── HTTPS ── Next.js server ── one Postgres transaction
 | Screens | `app/`, `components/` | Never talks to the database directly |
 | Reads | `lib/queries.ts` | Always scoped to demo or live |
 | Writes | `lib/actions.ts` | Checks sign-in, permission and input |
+| Costs | `lib/cost-queries.ts`, `lib/cost-actions.ts`, `components/costs-*.tsx` | The only files that read or write prices |
 | Labels, statuses, formats | `lib/domain.ts` | One definition, used everywhere |
 | Design tokens | `styles/tokens.css` | Colours, type and spacing start here |
 | Database | `db/migrations/` | Numbered files, never edited after they are applied |
 
 ## Data model added by 0005
 `projects` gains stage, category, contract value, target and completion dates. New tables: `project_members`, `project_milestones` (programme and payment), `project_tasks`, `project_documents` (metadata only), `notifications`, `audit_log`. All link by foreign key to the one project record.
+
+## Costs, added by 0008
+```
+Contract + approved changes - SST          what the project earns
+Budget line (trade, qty, unit cost)        what we plan to spend
+   └ Purchase order line                   what we have ordered: committed
+        └ Delivery                         what arrived, in quantity only
+```
+- **Expected cost** of a line is the larger of its budget and its orders. Once buying is finished for the line, it is the orders alone.
+- **Expected margin** is earnings less expected cost, before own staff and overheads. No contract value or no budget means no margin is shown.
+- **Budget lock** keeps the agreed amounts for good. A later change needs a reason.
+- **An order over budget** needs a reason, and management is notified without the amount.
+- **An issued order is frozen.** A price difference is added as an adjustment line. A wrong delivery is undone, never erased.
+- **Closing short** counts only what arrived and releases the rest.
+- **Who sees prices**: admin, management, project managers, and the Accounts and Purchasing departments. The database enforces it (`app.can_see_cost()`), including in the history. Everyone else reads quantities through `app.purchase_items()`, which has no price column.
+- Not recorded: supplier invoices, subcontractor claims, retention and payments out. "Committed" is not "paid".
 
 ## Business rules
 - **ID**: `LI-YYYY-NNN`, assigned by the database, never reused or changed.

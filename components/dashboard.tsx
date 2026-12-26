@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { switchWorkspace } from "@/lib/actions";
 import { LAYERS, PRIORITIES, rmShort, when, type DashboardData, type Stage } from "@/lib/domain";
+import { pastTarget } from "./project-card";
 import { ProjectsExplorer } from "./projects-explorer";
 import { Avatar, Badge, Due, Empty, Icon, Progress, WorkBadge } from "./ui";
 import { Axo } from "./ui/axo";
@@ -13,14 +14,14 @@ const WEEK = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export function Dashboard({ data, name, canEdit }: { data: DashboardData; name: string; canEdit: boolean }) {
   const { stats: s, projects, today } = data;
-  const [hot, setHot] = useState<number | null>(null);
+  const [hot, setHot] = useState<number | null>(null), [all, setAll] = useState(false);
   const stage = useParallax<HTMLDivElement>(true);
   const active = projects.filter((p) => p.status === "active");
   const perLayer = LAYERS.map((l) => active.filter((p) => (l.stages as readonly Stage[]).includes(p.stage)).length);
   // A project without dates cannot be compared with its programme, so it stays out of the average.
   const measured = active.filter((p) => p.progress !== null && p.planned !== null);
   const avg = (k: "progress" | "planned") => (measured.length ? Math.round(measured.reduce((a, p) => a + (p[k] ?? 0), 0) / measured.length) : null);
-  const done = avg("progress"), planned = avg("planned"), onTrack = active.length - s.delayed - s.undated;
+  const done = avg("progress"), planned = avg("planned"), onTrack = active.length - s.delayed - s.undated - active.filter(pastTarget).length;
   const longDate = new Date(`${today}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   const collected = s.paymentScheduled ? Math.round((s.paymentReceived / s.paymentScheduled) * 100) : 0;
 
@@ -65,16 +66,19 @@ export function Dashboard({ data, name, canEdit }: { data: DashboardData; name: 
             <div style={{ width: "50%", minWidth: "9rem" }}><p className="cap" style={{ marginBottom: ".5rem" }}>{collected}% collected of {rmShort(s.paymentScheduled)}</p><Progress value={collected} label="Client payments collected" /></div></div></Link>
       </div>
 
-      {projects.length ? <ProjectsExplorer projects={projects} today={today} start="rail" pinned /> : <div className="card"><Empty icon="projects" title="No projects yet"><p>Create the first project, or look around with demo data. Demo records are fictional and never mix with live ones.</p><div className="row wrap">{canEdit && <Link href="/projects/new" className="btn pri">Create a project</Link>}<form action={switchWorkspace}><button name="to" value="demo" className="btn">Open demo data</button></form></div></Empty></div>}
+      {projects.length === 0 && <div className="card"><Empty icon="projects" title="No projects yet"><p>Create the first project, or look around with demo data. Demo records are fictional and never mix with live ones.</p><div className="row wrap">{canEdit && <Link href="/projects/new" className="btn pri">Create a project</Link>}<form action={switchWorkspace}><button name="to" value="demo" className="btn">Open demo data</button></form></div></Empty></div>}
 
       <div className="cols">
         <section className="card"><header><h2>Upcoming deadlines</h2><Link href="/work" className="link">All work items</Link></header>
           {data.deadlines.length === 0 ? <Empty icon="calendar" title="No open deadlines" /> : <ul className="list">{data.deadlines.map((w) => <li key={w.id}><Link className="li" href={`/projects/${w.projectCode}#work`}><Avatar name={w.assignee} /><span className="txt"><span className="ttl">{w.title}</span><br /><span className="cap">{w.projectName}, {w.assignee ?? "unassigned"}{w.priority === "high" || w.priority === "urgent" ? `, ${PRIORITIES[w.priority].toLowerCase()} priority` : ""}</span></span><span style={{ textAlign: "right", display: "grid", gap: ".25rem", justifyItems: "end" }}><Due due={w.due} today={today} /><WorkBadge w={w} today={today} /></span></Link></li>)}</ul>}</section>
-        <section className="card"><header><h2>Project alerts</h2><span className="cap">{data.alerts.length}</span></header>
-          {data.alerts.length === 0 ? <Empty title="Nothing needs attention" /> : <ul className="list">{data.alerts.slice(0, 8).map((a) => <li key={a.key}><Link className="li" href={a.href}><span className="txt"><Badge tone={a.tone}>{a.kind}</Badge><span className="ttl" style={{ display: "block", marginTop: ".35rem", fontWeight: 500 }}>{a.text}</span></span></Link></li>)}</ul>}</section>
+        <section className="card"><header><h2>Project alerts</h2><span className="cap">{data.alertsTotal}</span></header>
+          {data.alerts.length === 0 ? <Empty title="Nothing needs attention" /> : <ul className="list">{(all ? data.alerts : data.alerts.slice(0, 8)).map((a) => <li key={a.key}><Link className="li" href={a.href}><span className="txt"><Badge tone={a.tone}>{a.kind}</Badge><span className="ttl" style={{ display: "block", marginTop: ".35rem", fontWeight: 500 }}>{a.text}</span></span></Link></li>)}</ul>}
+          {data.alerts.length > 8 && <button type="button" className="btn sm" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : data.alertsTotal > data.alerts.length ? `Show the first ${data.alerts.length}` : `Show all ${data.alerts.length}`}</button>}</section>
         <section className="card"><header><h2>Recent activity</h2></header>
           {data.activity.length === 0 ? <Empty icon="clock" title="No activity yet" /> : <ul className="list">{data.activity.map((a) => <li key={a.id}><Link className="li" href={a.projectCode ? `/projects/${a.projectCode}#activity` : "/"} style={{ alignItems: "flex-start" }}><Avatar name={a.actor} /><span className="txt"><b>{a.actor}</b> {a.summary}<br /><span className="cap num">{a.projectCode}, {when(a.at)}</span></span></Link></li>)}</ul>}</section>
       </div>
+
+      {projects.length > 0 && <ProjectsExplorer projects={projects} today={today} start="rail" pinned />}
     </div>
   );
 }

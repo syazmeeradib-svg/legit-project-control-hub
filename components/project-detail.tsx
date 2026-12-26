@@ -1,32 +1,41 @@
 "use client";
 import Link from "next/link";
 import { useState, useTransition } from "react";
-import { lockProgramme, removeMilestone, setMilestoneDone, setMilestoneDue, setWorkStatus, type FormState } from "@/lib/actions";
-import { CATEGORIES, CAUSES, CHANGE_STATES, day, daysBetween, isDated, PRIORITIES, rm, when, WORK_CATEGORIES, WORK_STATUS, type ActivityRow, type ProjectRow, type Tone, type WorkRow } from "@/lib/domain";
+import { lockProgramme, removeMilestone, setMilestoneDone, setMilestoneDue, type FormState } from "@/lib/actions";
+import { CATEGORIES, CAUSES, CHANGE_STATES, day, daysBetween, isDated, PRIORITIES, rm, when, WORK_CATEGORIES, type ActivityRow, type ProjectCost, type ProjectRow, type PurchaseRow, type Tone, type WorkRow } from "@/lib/domain";
 import type { AuditRow, Milestone, Move, Receipt } from "@/lib/queries";
+import { OrderTable } from "./costs-orders";
+import { CostCard } from "./costs-summary";
 import { MilestoneForm, PaymentsCard } from "./payments-card";
-import { delayText } from "./project-card";
+import { delayText, pastTarget } from "./project-card";
 import { Avatar, Badge, Card, Due, Empty, Icon, Progress, ProjectBadge, WorkBadge } from "./ui";
 import { Axo, layersFor } from "./ui/axo";
-import { Confirm, Dialog, FormNote, safely, Tabs } from "./ui/client";
-import { BlockForm, waLink, WorkForm } from "./work-form";
+import { SectionBar } from "./section-bar";
+import { Confirm, Dialog, safely, Tabs, useReport } from "./ui/client";
+import { ReverseForm, waLink, WorkForm } from "./work-form";
+import { StatusPick, useWorkStatus } from "./work-status";
 
-type Props = { data: { project: ProjectRow & { scope: string | null; sqft: number | null; clientPhone: string | null }; today: string; milestones: Milestone[]; receipts: Receipt[]; moves: Move[]; work: WorkRow[]; members: { id: string; name: string; responsibility: string }[]; activity: ActivityRow[]; audit: AuditRow[] }; people: { id: string; name: string }[]; canEdit: boolean };
+type Props = { data: { project: ProjectRow & { scope: string | null; sqft: number | null; clientPhone: string | null }; today: string; milestones: Milestone[]; receipts: Receipt[]; moves: Move[]; work: WorkRow[]; members: { id: string; name: string; responsibility: string }[]; activity: ActivityRow[]; audit: AuditRow[] }; people: { id: string; name: string }[]; canEdit: boolean; orders: PurchaseRow[]; cost?: ProjectCost | null };
 
-export function ProjectDetail({ data, people, canEdit }: Props) {
+const SECTIONS: [string, string][] = [["#programme", "Programme"], ["#work", "Work"], ["#payments", "Payments"], ["#activity", "History"]];
+
+export function ProjectDetail({ data, people, canEdit, orders, cost }: Props) {
   const { project: p, today, milestones, receipts, moves, work, members, activity, audit } = data;
   const programme = milestones.filter((m) => m.kind === "programme"), payments = milestones.filter((m) => m.kind === "payment");
-  const [msg, setMsg] = useState<FormState>(null), [busy, start] = useTransition();
-  const [dlg, setDlg] = useState<null | "work" | "milestone" | "lock" | { item: WorkRow } | { block: WorkRow } | { mile: Milestone } | { drop: Milestone } | { reopen: Milestone }>(null);
+  const report = useReport(), status = useWorkStatus(), [saving, start] = useTransition(), busy = saving || status.busy, [finished, setFinished] = useState(false);
+  const [dlg, setDlg] = useState<null | "work" | "milestone" | "lock" | { item: WorkRow } | { verify: Milestone } | { undo: WorkRow } | { mile: Milestone } | { drop: Milestone } | { reopen: Milestone }>(null);
   const on = (k: string) => (dlg && typeof dlg === "object" && k in dlg ? (dlg as Record<string, unknown>)[k] : null);
-  const item = on("item") as WorkRow | null, block = on("block") as WorkRow | null, mile = on("mile") as Milestone | null, drop = on("drop") as Milestone | null, reopen = on("reopen") as Milestone | null;
-  const run = (f: () => Promise<FormState>) => start(async () => setMsg(await safely(f)));
+  const item = on("item") as WorkRow | null, verify = on("verify") as Milestone | null, undo = on("undo") as WorkRow | null, mile = on("mile") as Milestone | null, drop = on("drop") as Milestone | null, reopen = on("reopen") as Milestone | null;
+  const run = (f: () => Promise<FormState>, msg?: string, undo?: () => void) => start(async () => report(await safely(f), msg, undo));
+  const sign = (m: Milestone) => run(() => setMilestoneDone(p.code, m.id, true), `${m.title} is verified.`, () => run(() => setMilestoneDone(p.code, m.id, false), `${m.title} is open again.`));
+  const next = programme.find((m) => !m.completedOn)?.id, early = (m: Milestone) => m.tasks === 0 || (!!m.due && m.due > today);
+  const isOpen = (w: WorkRow) => w.status !== "completed" && w.status !== "cancelled", closed = work.filter((w) => !isOpen(w)).length, listed = finished ? work : work.filter(isOpen);
   const close = () => setDlg(null);
   return (
-    <div className="stack">
+    <>
       <section className="card phead">
         <div className="stack">
-          <div className="row wrap"><span className="num mute">{p.code}</span><ProjectBadge p={p} /><Badge tone={p.delayDays > 0 ? "critical" : p.status === "completed" ? "done" : p.status !== "active" ? "idle" : isDated(p) ? "done" : "pending"}>{delayText(p, today)}</Badge></div>
+          <div className="row wrap"><span className="num mute">{p.code}</span><ProjectBadge p={p} /><Badge tone={p.delayDays > 0 ? "critical" : p.status === "completed" ? "done" : p.status !== "active" ? "idle" : isDated(p) && !pastTarget(p) ? "done" : "pending"}>{delayText(p, today)}</Badge></div>
           <div className="between wrap"><h1>{p.name}</h1><div className="row wrap">{p.drawingsUrl && <a href={p.drawingsUrl} target="_blank" rel="noreferrer" className="btn gold"><Icon n="docs" s={18} />Current drawings</a>}{canEdit && <Link href={`/projects/${p.code}/edit`} className="btn">Edit project</Link>}</div></div>
           {p.status === "on_hold" && p.holdCause && <p className="note t-pending">On hold, waiting for {CAUSES[p.holdCause].toLowerCase()}.{p.holdNote && ` ${p.holdNote}`}</p>}
           <div><div className="between" style={{ marginBottom: ".4rem" }}><span className="cap">{p.verified ?? 0}% verified{(p.progress ?? 0) > (p.verified ?? 0) && `, ${p.progress! - (p.verified ?? 0)}% from finished work items not yet verified`}{p.planned !== null ? `. Programme expects ${p.planned}% by today.` : "."}</span><b className="num" style={{ fontSize: "1.25rem" }}>{p.progress === null ? "No milestones" : `${p.progress}%`}</b></div><Progress value={p.progress} planned={p.status === "active" ? p.planned : null} /></div>
@@ -35,31 +44,35 @@ export function ProjectDetail({ data, people, canEdit }: Props) {
         </div>
         <Axo show={layersFor(p.progress)} label={`Unit drawn to ${p.progress ?? 0}% complete`} />
       </section>
-      <div aria-live="polite" className="live"><FormNote s={msg} /></div>
-
+      <SectionBar title={p.name} links={[...SECTIONS.slice(0, -1), ...(cost ? [["#costs", "Costs"]] : []) as [string, string][], ...(orders.length ? [["#orders", "Orders"]] : []) as [string, string][], ...SECTIONS.slice(-1)]} />
+      <div className="stack">
       <Card title="Programme" id="programme" action={canEdit && <div className="row wrap">{programme.length > 0 && !p.locked && <button className="btn sm" disabled={busy || p.undated > 0} onClick={() => setDlg("lock")}>Lock programme</button>}<button className="btn sm gold" onClick={() => setDlg("milestone")}><Icon n="plus" s={16} />Add milestone</button></div>}>
         {programme.length > 0 && <p className="cap" style={{ marginBottom: ".5rem" }}>{p.locked ? p.movedDays > 0 ? `Programme locked. The furthest date is now ${p.movedDays} day${p.movedDays > 1 ? "s" : ""} later than agreed.` : "Programme locked. Every date is as agreed, or earlier." : p.undated > 0 ? `Programme not locked. ${p.undated} of ${programme.length} milestones still need a date.` : "Programme not locked. Lock it once the client agrees, so later moves keep their reason."}</p>}
         {programme.length === 0 ? <Empty icon="calendar" title="No milestones yet"><p>Milestones drive the progress figure. New projects can start from the standard programme.</p></Empty> : <><Gantt list={programme} today={today} />
           <div style={{ marginTop: "1rem" }}>{programme.map((m) => { const slip = m.baseline && m.due ? daysBetween(m.baseline, m.due) : 0; return <div key={m.id} className="mil">
             <div><b>{m.title}</b> <span className="cap num">{m.weight}% weight{m.tasks > 0 && `, ${m.tasksDone} of ${m.tasks} items done`}</span>{slip !== 0 && <p className="cap num">Agreed {day(m.baseline)}, now {Math.abs(slip)} day{Math.abs(slip) > 1 ? "s" : ""} {slip > 0 ? "later" : "earlier"}</p>}{m.completedOn && <p className="cap">Verified by {m.verifiedBy} on {day(m.completedOn)}{m.selfVerified && ". Self-verified: this person also did the work"}</p>}</div>
-            {canEdit && !m.completedOn && !p.locked ? <input type="date" className="in" style={{ width: "10rem" }} aria-label={`Due date for ${m.title}`} defaultValue={m.due ?? ""} key={m.due} disabled={busy} onBlur={(e) => { const v = e.target.value; if (v && v !== m.due) run(() => setMilestoneDue(p.code, m.id, v)); }} /> : <span className="num">{day(m.due)}</span>}
+            {canEdit && !m.completedOn && !p.locked ? <input type="date" className="in" style={{ width: "10rem" }} aria-label={`Due date for ${m.title}`} defaultValue={m.due ?? ""} key={m.due} disabled={busy} onBlur={(e) => { const v = e.target.value; if (v && v !== m.due) run(() => setMilestoneDue(p.code, m.id, v), `${m.title} is due ${day(v)}.`); }} /> : <span className="num">{day(m.due)}</span>}
             <span className="row">{canEdit && !m.completedOn && <button className="btn sm ghost" disabled={busy} aria-label={`${p.locked ? "Move" : "Edit"} ${m.title}`} onClick={() => setDlg({ mile: m })}>{p.locked ? "Move date" : "Edit"}</button>}
-            {m.completedOn ? canEdit ? <button className="btn sm" disabled={busy} onClick={() => setDlg({ reopen: m })}>Reopen</button> : <Badge tone="done">Verified</Badge> : canEdit ? <button className="btn sm pri" disabled={busy} onClick={() => run(() => setMilestoneDone(p.code, m.id, true))}>Verify done</button> : <Badge tone="idle">Open</Badge>}</span>
+            {m.completedOn ? canEdit ? <button className="btn sm" disabled={busy} onClick={() => setDlg({ reopen: m })}>Reopen</button> : <Badge tone="done">Verified</Badge> : canEdit ? <button className={`btn sm${m.id === next ? " pri" : ""}`} disabled={busy} onClick={() => early(m) ? setDlg({ verify: m }) : sign(m)}>Verify done</button> : <Badge tone="idle">Open</Badge>}</span>
           </div>; })}</div></>}
       </Card>
 
       <div className="cols2">
         <div className="stack"><Card id="work" title="Work items" action={canEdit && <button className="btn sm gold" onClick={() => setDlg("work")}><Icon n="plus" s={16} />Add item</button>}>
-          {work.length === 0 ? <Empty icon="work" title="No work items yet" /> : <table className="table"><thead><tr><th>Item</th><th>Assigned to</th><th>Due</th><th>Status</th></tr></thead><tbody>{work.map((w) => { const open = w.status !== "completed" && w.status !== "cancelled"; return <tr key={w.id}>
-            <td><b>{w.title}</b><div className="cap">{WORK_CATEGORIES[w.category]}, {PRIORITIES[w.priority].toLowerCase()} priority{w.milestone && `, ${w.milestone}`}</div>{w.changeState && <div className="cap num">{CHANGE_STATES[w.changeState]}{w.changeAmount !== null && `, ${rm(w.changeAmount)}`}{w.approvedBy && `, ${w.approvedBy} on ${day(w.approvedOn, false)}`}</div>}{open && w.waitingFor && <div className="cap" style={{ color: "var(--pending)", fontWeight: 600 }}>Waiting for {CAUSES[w.waitingFor].toLowerCase()}</div>}{w.description && <div className="cap notes">{w.description}</div>}
-              <div className="row">{canEdit && <button className="link" aria-label={`Edit ${w.title}`} onClick={() => setDlg({ item: w })}>Edit</button>}<a className="link" href={waLink(w)} target="_blank" rel="noreferrer" aria-label={`Send ${w.title} by WhatsApp`}>WhatsApp</a></div></td><td data-l="">{w.assignee ?? "Unassigned"}{w.outside && <div className="cap">{w.outside}</div>}</td><td>{open ? <Due due={w.due} today={today} /> : <span className="num">{day(w.due, false)}</span>}</td>
-            <td>{canEdit ? <select className="pick" aria-label={`Status of ${w.title}`} value={w.status} disabled={busy} onChange={(e) => e.target.value === "on_hold" ? setDlg({ block: w }) : run(() => setWorkStatus(p.code, w.id, e.target.value))}>{Object.entries(WORK_STATUS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select> : <WorkBadge w={w} today={today} />}</td></tr>; })}</tbody></table>}
+          {work.length === 0 ? <Empty icon="work" title="No work items yet" /> : <>{listed.length === 0 && <p className="mute">Nothing open.</p>}{listed.length > 0 && <table className="table"><thead><tr><th>Item</th><th>Assigned to</th><th>Due</th><th>Status</th></tr></thead><tbody>{listed.map((w) => { const open = isOpen(w); return <tr key={w.id}>
+            <td><b>{w.title}</b><div className="cap">{WORK_CATEGORIES[w.category]}, {PRIORITIES[w.priority].toLowerCase()} priority{w.milestone && `, ${w.milestone}`}</div>{w.changeState && <div className="cap num">{CHANGE_STATES[w.changeState]}{w.changeAmount !== null && `, ${rm(w.changeAmount)}`}{w.approvedBy && `, ${w.approvedBy} on ${day(w.approvedOn, false)}`}</div>}{w.reversedOn && <div className="cap">Reversed {day(w.reversedOn, false)}: {w.reverseReason}</div>}{open && w.waitingFor && <div className="cap" style={{ color: "var(--pending)", fontWeight: 600 }}>Waiting for {CAUSES[w.waitingFor].toLowerCase()}</div>}{w.description && <div className="cap notes">{w.description}</div>}
+              <div className="row">{canEdit && <button className="link" aria-label={`Edit ${w.title}`} onClick={() => setDlg({ item: w })}>Edit</button>}{canEdit && payments.some((m) => m.changeId === w.id) && <button className="link" aria-label={`Reverse ${w.title}`} onClick={() => setDlg({ undo: w })}>Reverse change</button>}<a className="link" href={waLink(w)} target="_blank" rel="noreferrer" aria-label={`Send ${w.title} by WhatsApp`}>WhatsApp</a></div></td><td data-l="">{w.assignee ?? "Unassigned"}{w.outside && <div className="cap">{w.outside}</div>}</td><td>{open ? <Due due={w.due} today={today} /> : <span className="num">{day(w.due, false)}</span>}</td>
+            <td>{canEdit ? <StatusPick w={w} busy={busy} set={status.set} /> : <WorkBadge w={w} today={today} />}</td></tr>; })}</tbody></table>}
+          {closed > 0 && <button type="button" className="btn sm" style={{ marginTop: ".75rem" }} aria-expanded={finished} onClick={() => setFinished(!finished)}>{finished ? "Hide" : "Show"} {closed} finished item{closed > 1 ? "s" : ""}</button>}</>}
         </Card>
           <Card title="Team">{members.length === 0 ? <p className="mute">No members yet.</p> : <ul className="list">{members.map((m) => <li key={m.id} className="li"><Avatar name={m.name} /><span className="txt"><b>{m.name}</b><br /><span className="cap">{m.responsibility}</span></span></li>)}</ul>}</Card></div>
         <div className="stack">
           <PaymentsCard p={p} today={today} stages={payments} receipts={receipts} canEdit={canEdit} run={run} />
+          {cost && <CostCard c={cost} />}
         </div>
       </div>
+
+      {orders.length > 0 && <Card id="orders" title="Orders" action={<Link className="btn sm" href="/procurement">All orders</Link>}><OrderTable orders={orders} today={today} showProject={false} /></Card>}
 
       <Card id="activity" title="History"><Tabs tabs={[
         { id: "a", label: "Activity", body: activity.length ? <ul className="list">{activity.map((a) => <li key={a.id} className="li"><Avatar name={a.actor} /><span className="txt"><b>{a.actor}</b> {a.summary}</span><span className="cap num">{when(a.at)}</span></li>)}</ul> : <p className="mute">No activity yet.</p> },
@@ -67,12 +80,15 @@ export function ProjectDetail({ data, people, canEdit }: Props) {
         { id: "c", label: "Field changes", body: audit.length ? <ul className="list">{audit.map((a) => <li key={a.id} className="li"><span className="txt"><b>{a.actor ?? "System"}</b> changed {a.record.replace("project_", "").replace(/s$/, "")}: {a.changes.map((c) => `${c.field} from ${c.from} to ${c.to}`).join("; ")}</span><span className="cap num">{when(a.at)}</span></li>)}</ul> : <p className="mute">No field changes recorded yet.</p> }]} /></Card>
 
       <Dialog open={dlg === "work" || !!item} onClose={close} title={item ? "Edit work item" : "Add work item"}>{(dlg === "work" || item) && <WorkForm key={item?.id ?? "add"} code={p.code} item={item ?? undefined} people={people} milestones={programme.filter((m) => !m.completedOn)} onDone={close} />}</Dialog>
-      <Dialog open={!!block} onClose={close} title="What is it waiting for?">{block && <BlockForm w={block} onDone={close} />}</Dialog>
+      {status.dialog}
+      <Dialog open={!!undo} onClose={close} title="Reverse this change?">{undo && <ReverseForm w={undo} onDone={close} />}</Dialog>
+      <Confirm open={!!verify} title={`Verify ${verify?.title}?`} body={`${verify?.tasks === 0 ? "No work item is linked to it" : `It is not due until ${day(verify?.due ?? null)}`}. Verify only what you have checked on site or on the drawing. Your name and today's date are recorded.`} action="Verify done" tone="pri" onClose={close} onYes={() => verify && sign(verify)} />
       <Dialog open={dlg === "milestone" || !!mile} onClose={close} title={mile ? p.locked ? "Move or edit milestone" : "Edit milestone" : "Add milestone"}>{(dlg === "milestone" || mile) && <MilestoneForm key={mile?.id ?? "add"} code={p.code} kind="programme" m={mile ?? undefined} locked={p.locked} onDone={close} onRemove={mile && !p.locked && mile.tasks === 0 ? () => setDlg({ drop: mile }) : undefined} />}</Dialog>
-      <Confirm open={dlg === "lock"} title="Lock the programme dates?" body="Do this when the client has agreed the dates. They become the agreed dates for good. You can still move a milestone later, but each move needs a reason." action="Lock dates" tone="pri" onClose={close} onYes={() => run(() => lockProgramme(p.code))} />
-      <Confirm open={!!drop} title={`Remove ${drop?.title}?`} body="The remaining milestones share its weight. The removal is recorded in the history." action="Remove milestone" onClose={close} onYes={() => drop && run(() => removeMilestone(p.code, drop.id))} />
-      <Confirm open={!!reopen} title="Reopen this milestone?" body="Project progress will drop and the verification will be removed. The change is recorded in the history." action="Reopen milestone" onClose={close} onYes={() => reopen && run(() => setMilestoneDone(p.code, reopen.id, false))} />
-    </div>
+      <Confirm open={dlg === "lock"} title="Lock the programme dates?" body="Do this when the client has agreed the dates. They become the agreed dates for good. You can still move a milestone later, but each move needs a reason." action="Lock dates" tone="pri" onClose={close} onYes={() => run(() => lockProgramme(p.code), "Programme dates are locked.")} />
+      <Confirm open={!!drop} title={`Remove ${drop?.title}?`} body="The remaining milestones share its weight. The removal is recorded in the history." action="Remove milestone" onClose={close} onYes={() => drop && run(() => removeMilestone(p.code, drop.id), `${drop.title} is removed.`)} />
+      <Confirm open={!!reopen} title="Reopen this milestone?" body="Project progress will drop and the verification will be removed. The change is recorded in the history." action="Reopen milestone" onClose={close} onYes={() => reopen && run(() => setMilestoneDone(p.code, reopen.id, false), `${reopen.title} is open again.`)} />
+      </div>
+    </>
   );
 }
 

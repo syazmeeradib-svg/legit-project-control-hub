@@ -7,7 +7,7 @@ import { Badge, Card, Empty, Icon, Progress } from "./ui";
 import { ActionForm, Confirm, Dialog, Field, FormNote, useAction } from "./ui/client";
 import { Buttons, options } from "./work-form";
 
-type Run = (f: () => Promise<FormState>) => void;
+type Run = (f: () => Promise<FormState>, msg?: string) => void;
 export function PaymentsCard({ p, today, stages, receipts, canEdit, run }: { p: ProjectRow; today: string; stages: Milestone[]; receipts: Receipt[]; canEdit: boolean; run: Run }) {
   const [dlg, setDlg] = useState<null | "add" | { pay: Milestone } | { edit: Milestone } | { undo: Receipt } | { remove: Milestone }>(null), close = () => setDlg(null);
   const on = <K extends string>(k: K) => (dlg && typeof dlg === "object" && k in dlg ? (dlg as unknown as Record<K, never>)[k] : null);
@@ -25,7 +25,7 @@ export function PaymentsCard({ p, today, stages, receipts, canEdit, run }: { p: 
     <Dialog open={!!pay} onClose={close} title="Record client payment">{pay && <PayForm code={p.code} m={pay} today={today} onDone={close} />}</Dialog>
     <Dialog open={dlg === "add" || !!edit} onClose={close} title={edit ? "Edit payment stage" : "Add payment stage"}>{(dlg === "add" || edit) && <MilestoneForm key={edit?.id ?? "add"} code={p.code} kind="payment" m={edit ?? undefined} locked={false} onDone={close} onRemove={edit && !edit.changeId && !receipts.some((r) => r.stageId === edit.id) ? () => setDlg({ remove: edit }) : undefined} />}</Dialog>
     <Dialog open={!!undo} onClose={close} title="Void this receipt?">{undo && <VoidForm code={p.code} r={undo} onDone={close} />}</Dialog>
-    <Confirm open={!!gone} title={`Remove ${gone?.title}?`} body="The stage disappears from this project. The removal is recorded in the history." action="Remove stage" onClose={close} onYes={() => gone && run(() => removeMilestone(p.code, gone.id))} />
+    <Confirm open={!!gone} title={`Remove ${gone?.title}?`} body="The stage disappears from this project. The removal is recorded in the history." action="Remove stage" onClose={close} onYes={() => gone && run(() => removeMilestone(p.code, gone.id), `${gone.title} is removed.`)} />
   </Card>;
 }
 
@@ -41,7 +41,7 @@ export function MilestoneForm({ code, kind, m, locked, onDone, onRemove }: { cod
     {onRemove && <div className="full"><button type="button" className="btn sm danger" onClick={onRemove}>Remove</button></div>}
     <Buttons onDone={onDone}>{m ? "Save changes" : pay ? "Add stage" : "Add milestone"}</Buttons></ActionForm>;
 }
-function PayForm({ code, m, today, onDone }: { code: string; m: Milestone; today: string; onDone: () => void }) {
+export function PayForm({ code, m, today, onDone }: { code: string; m: Pick<Milestone, "id" | "title" | "amount" | "received">; today: string; onDone: () => void }) {
   const [s, act, busy] = useAction(recordPayment.bind(null, code, m.id), onDone), e = s?.fields ?? {};
   return <ActionForm action={act} pending={busy} className="form"><FormNote s={s} /><p className="full">{m.title}. Outstanding: <b className="num">{rm(sen(m.amount! - m.received!))}</b></p>
     <Field label="Amount received (RM)" name="amount" inputMode="decimal" error={e.amount} autoFocus /><Field label="Date received" name="on" type="date" max={today} defaultValue={today} error={e.on} />

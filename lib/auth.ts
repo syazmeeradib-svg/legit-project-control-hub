@@ -3,41 +3,27 @@ import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
+import { REFUSED, reserveAttempt } from "./attempts";
 import { ownerSql } from "./db";
 import { hashPassword, verifyPassword } from "./password";
 
 const COOKIE = "lpch_session";
 const WORKSPACE = "lpch_workspace";
 const DAYS = 14;
-const MAX_ATTEMPTS = 5;
-const LOCK_MINUTES = 15;
 const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
 let dummy: Promise<string> | undefined;
 
 export type SessionUser = {
   id: string; name: string; email: string; role: string; roleName: string; jobTitle: string | null;
-  department: string | null; mustChange: boolean; canEdit: boolean; isAdmin: boolean;
+  department: string | null; mustChange: boolean; canEdit: boolean; isAdmin: boolean; canSeeCost: boolean; canBuy: boolean;
 };
 
 export async function signIn(email: string, password: string): Promise<{ error: string } | { ok: true }> {
   const sql = ownerSql();
-  const wrong = { error: "Email or password is incorrect." };
-  const [row] = await sql`
-    select e.id, c.password_hash, c.locked_until > now() as locked
-    from public.employees e join app_private.credentials c on c.employee_id = e.id
-    where e.email = ${email.trim().toLowerCase()} and e.is_active and not e.is_demo`;
-  if (!row) {
-    await verifyPassword(password, await (dummy ??= hashPassword("unused"))); // same time for unknown emails
-    return wrong;
-  }
-  if (row.locked) return { error: `Too many attempts. Try again in ${LOCK_MINUTES} minutes.` };
-  if (!(await verifyPassword(password, row.password_hash))) {
-    await sql`update app_private.credentials set
-      failed_attempts = case when failed_attempts + 1 >= ${MAX_ATTEMPTS} then 0 else failed_attempts + 1 end,
-      locked_until = case when failed_attempts + 1 >= ${MAX_ATTEMPTS} then now() + make_interval(mins => ${LOCK_MINUTES}) end
-      where employee_id = ${row.id}`;
-    return wrong;
-  }
+  const row = await reserveAttempt(sql, email.replaceAll("\0", "").trim().toLowerCase());
+  // Unknown and paused accounts still check a password, so every refusal takes the same time.
+  const right = await verifyPassword(password, row?.password_hash ?? (await (dummy ??= hashPassword("unused"))));
+  if (!row || !right) return { error: REFUSED };
   const token = randomBytes(32).toString("base64url");
   await sql`update app_private.credentials set failed_attempts = 0, locked_until = null where employee_id = ${row.id}`;
   await sql`delete from app_private.sessions where expires_at < now()`;
@@ -63,7 +49,9 @@ export const currentUser = cache(async (): Promise<SessionUser | null> => {
     select e.id, e.full_name as name, e.email, e.role_code as role, r.name as "roleName", e.job_title as "jobTitle",
       d.name as department, c.must_change as "mustChange",
       exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'core.projects.manage') as "canEdit",
-      exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'core.team.manage') as "isAdmin"
+      exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'core.team.manage') as "isAdmin",
+      e.role_code <> 'viewer' and (coalesce(d.name in ('Accounts','Admin & Purchasing'), false) or exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'cost.view')) as "canSeeCost",
+      e.role_code <> 'viewer' and (coalesce(d.name = 'Admin & Purchasing', false) or exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'cost.manage')) as "canBuy"
     from app_private.sessions s join public.employees e on e.id = s.employee_id
     join app_private.credentials c on c.employee_id = e.id
     join public.roles r on r.code = e.role_code left join public.departments d on d.id = e.department_id
@@ -78,18 +66,20 @@ export async function requireUser() {
   return user;
 }
 
-export async function changePassword(userId: string, current: string, next: string) {
+export async function changePassword(userId: string, current: string, next: string): Promise<{ ok: true } | { fields: Record<string, string> }> {
   const sql = ownerSql();
   const [row] = await sql`select password_hash from app_private.credentials where employee_id = ${userId}`;
-  if (!row || !(await verifyPassword(current, row.password_hash))) return { error: "Current password is incorrect." };
+  if (!row || !(await verifyPassword(current, row.password_hash))) return { fields: { current: "Current password is incorrect." } };
+  // Otherwise a one-time password could be "replaced" by itself, and the admin would still know it.
+  if (next === current) return { fields: { next: "Choose a password different from the current one." } };
   const token = (await cookies()).get(COOKIE)?.value ?? "";
   const hash = await hashPassword(next);
   await sql.begin(async (q) => {
     await q`select set_config('app.employee_id', ${userId}, true)`;
     await q`update app_private.credentials set password_hash = ${hash}, must_change = false, updated_at = now() where employee_id = ${userId}`;
+    await q`delete from app_private.sessions where employee_id = ${userId} and token_hash <> ${hashToken(token)}`;
   });
-  await sql`delete from app_private.sessions where employee_id = ${userId} and token_hash <> ${hashToken(token)}`;
-  return { ok: true as const };
+  return { ok: true };
 }
 
 /** Caller must already have proved core.team.manage: this runs on the owner connection. Signs the person out everywhere. */
@@ -107,5 +97,5 @@ export async function setInitialPassword(actorId: string, employeeId: string, pa
 /** Live and demo records are never shown together: every query takes this flag. */
 export const isDemoWorkspace = cache(async () => (await cookies()).get(WORKSPACE)?.value === "demo");
 export async function setWorkspace(demo: boolean) {
-  (await cookies()).set(WORKSPACE, demo ? "demo" : "live", { sameSite: "lax", httpOnly: true, path: "/", maxAge: 86400 * 90 });
+  (await cookies()).set(WORKSPACE, demo ? "demo" : "live", { sameSite: "lax", httpOnly: true, secure: process.env.NODE_ENV === "production", path: "/", maxAge: 86400 * 90 });
 }

@@ -4,48 +4,14 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import * as auth from "./auth";
 import { asUser, type Tx } from "./db";
-import { CATEGORIES, CAUSES, CHANGE_STATES, day, METHODS, PRIORITIES, REGIONS, rm, STAGES, STATUSES, when, WORK_CATEGORIES, WORK_STATUS } from "./domain";
+import { CATEGORIES, CAUSES, CHANGE_STATES, day, isDate, METHODS, money, PRIORITIES, REGIONS, rm, STAGES, STATUSES, when, WORK_CATEGORIES, WORK_STATUS } from "./domain";
 import { passwordProblem } from "./password";
+import { editor, explain, isUuid, log, newId, NOTES, onProject, orNull, SHORT, stale, text, tooLong } from "./edit";
 import { version } from "./queries";
 
 export type FormState = { error?: string; fields?: Record<string, string>; ok?: string; stale?: boolean; signIn?: boolean } | null;
 
-const text = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
-const orNull = (s: string) => s || null;
-const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
-const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
 const oneOf = <T extends object>(set: T, v: string): v is Extract<keyof T, string> => Object.hasOwn(set, v);
-/** RM amounts stay as decimal strings all the way to numeric(14,2). */
-const money = (s: string) => { const v = s.replace(/[,\s]/g, "").replace(/^RM/i, ""); return /^\d{1,12}(\.\d{1,2})?$/.test(v) ? v : null; };
-
-/** Inside a form a signed-out person must keep their text, so this reports the problem instead of leaving the page. */
-class SignedOut extends Error {}
-async function editor() {
-  const user = await auth.currentUser();
-  if (!user || user.mustChange) throw new SignedOut();
-  if (!user.canEdit) throw new Error("Your account is read-only.");
-  return { user, demo: await auth.isDemoWorkspace() };
-}
-function explain(e: unknown): FormState {
-  if (e instanceof SignedOut) return { signIn: true, error: "You have been signed out. Nothing was saved yet, and your text is still here." };
-  const code = (e as { code?: string }).code;
-  if (code === "LP001") return { error: "The programme is locked. Use Move date and give the reason." };
-  if (code === "42501") return { error: "You do not have permission to do this." };
-  if (code === "23514" || code === "23503" || code === "22P02") return { error: "Some values do not fit together. Check the dates and selections." };
-  if (code === "23505") return { error: "That record already exists." };
-  if (e instanceof Error && e.message === "Your account is read-only.") return { error: e.message };
-  console.error(e);
-  return { error: "Could not save. Check the connection and try again." };
-}
-const log = (sql: Tx, projectId: string, actor: string, action: string, summary: string) =>
-  sql`insert into activity_log (module, project_id, actor_id, action, summary) values ('core.projects', ${projectId}, ${actor}, ${action}, ${summary})`;
-
-/** Refuses a save made from an out-of-date form, and says who changed the record. */
-async function stale(sql: Tx, id: string, me: string): Promise<FormState> {
-  const [a] = await sql`select actor_id, e.full_name as name, to_char(a.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at from audit_log a left join employees e on e.id = a.actor_id where a.record_id = ${id} order by a.id desc limit 1`;
-  return { stale: true, error: `${!a ? "Someone" : a.actor_id === me ? "You" : a.name} already changed this${a ? ` on ${when(a.at)}` : ""}. Your save was not applied. Copy anything you need, then load the latest version.` };
-}
-const newId = (f: FormData) => { const id = text(f, "id"); if (!isUuid(id)) throw new Error("Form id is missing"); return id; };
 
 export async function login(_: FormState, f: FormData): Promise<FormState> {
   let r;
@@ -70,7 +36,7 @@ export async function updatePassword(_: FormState, f: FormData): Promise<FormSta
   if (problem) return { fields: { next: problem } };
   if (next !== f.get("confirm")) return { fields: { confirm: "The two passwords do not match." } };
   const r = await auth.changePassword(user.id, String(f.get("current") ?? ""), next);
-  if ("error" in r) return { fields: { current: r.error! } };
+  if ("fields" in r) return { fields: r.fields };
   if (user.mustChange) redirect("/");
   revalidatePath("/", "layout");
   return { ok: "Password changed. Other devices have been signed out." };
@@ -84,6 +50,8 @@ function readProject(f: FormData) {
     start: text(f, "start"), target: text(f, "target"), value: text(f, "value"), scope: text(f, "scope"),
     drawings: text(f, "drawings"), cause: text(f, "cause"), holdNote: text(f, "holdNote"),
   };
+  const long = (k: "name" | "location" | "type" | "scope" | "drawings" | "holdNote", field: string, max: number) => { const m = tooLong(v[k], max); if (m) fields[field] = m; };
+  long("name", "name", 160); long("location", "location", SHORT); long("type", "propertyType", SHORT); long("scope", "scope", NOTES); long("drawings", "drawings", 500); long("holdNote", "holdNote", SHORT);
   if (v.name.length < 2) fields.name = "Enter a project name.";
   if (v.location.length < 2) fields.location = "Enter the site location.";
   if (!oneOf(REGIONS, v.region)) fields.region = "Choose a region.";
@@ -95,12 +63,16 @@ function readProject(f: FormData) {
   else if (v.start && v.target < v.start) fields.target = "Target must be on or after the start date.";
   const value = v.value ? money(v.value) : null;
   if (v.value && value === null) fields.value = "Enter an amount such as 85000 or 85,000.00.";
+  if (f.get("paymentPlan") && !v.value) fields.value = "The payment plan needs a contract value.";
+  else if (f.get("paymentPlan") && value !== null && Number(value) < 1) fields.value = "The payment plan needs a contract value of at least RM1.";
   if (v.drawings && !/^https:\/\/\S+$/i.test(v.drawings)) fields.drawings = "Paste the full link, starting with https://";
   if (v.status === "on_hold" && !oneOf(CAUSES, v.cause)) fields.cause = "Say what the project is waiting for.";
   if (v.manager && !isUuid(v.manager)) fields.manager = "Choose a project manager.";
   return { v, value, fields };
 }
 
+/** Today in Malaysia, as YYYY-MM-DD. The database checks again with its own clock. */
+const today = () => new Date(Date.now() + 288e5).toISOString().slice(0, 10);
 const PROGRAMME: [string, number][] = [["Design approval", 25], ["Procurement", 15], ["Site works", 30], ["Installation", 20], ["Handover", 10]];
 const PAYMENTS: [string, number][] = [["40% deposit", 40], ["30% before installation", 30], ["25% substantial completion", 25], ["5% final balance", 5]];
 
@@ -108,10 +80,11 @@ export async function createProject(_: FormState, f: FormData): Promise<FormStat
   const { v, value, fields } = readProject(f);
   const clientId = text(f, "client"), clientName = text(f, "clientName");
   if (clientId === "new" ? clientName.length < 2 : !isUuid(clientId)) fields[clientId === "new" ? "clientName" : "client"] = "Choose a client or enter a new one.";
+  else if (clientId === "new") for (const [k, max] of [["clientName", 160], ["clientPhone", SHORT]] as const) { const m = tooLong(text(f, k), max); if (m) fields[k] = m; }
   if (Object.keys(fields).length) return { error: "Check the highlighted fields.", fields };
   let code: string;
   try {
-    const { user, demo } = await editor();
+    const { user, demo } = await editor(f);
     const id = newId(f);
     code = await asUser(user.id, async (sql) => {
       // The same form sent twice, after a lost connection, opens the project already made.
@@ -145,9 +118,9 @@ export async function updateProject(code: string, _: FormState, f: FormData): Pr
   const { v, value, fields } = readProject(f);
   if (Object.keys(fields).length) return { error: "Check the highlighted fields.", fields };
   try {
-    const { user, demo } = await editor();
+    const { user, demo } = await editor(f);
     const r = await asUser(user.id, async (sql): Promise<FormState> => {
-      const [p] = await sql`select id, status, stage, ${version(sql, "projects")} as version from projects where project_code = ${code} and is_demo = ${demo} for update`;
+      const [p] = await sql`select id, status, stage, target_date as target, project_manager_id as manager, programme_locked_at is not null as locked, ${version(sql, "projects")} as version from projects where project_code = ${code} and is_demo = ${demo} for update`;
       if (!p) return { error: "This project no longer exists." };
       if (p.version !== text(f, "version")) return stale(sql, p.id, user.id);
       if (v.status === "completed" && p.status !== "completed") {
@@ -155,33 +128,29 @@ export async function updateProject(code: string, _: FormState, f: FormData): Pr
           + (select count(*) from project_tasks where project_id = ${p.id} and status not in ('completed','cancelled')) as open`;
         if (Number(open) > 0) return { error: `${open} milestones or work items are still open. Close them before completing the project.`, fields: { status: "Still has open items." } };
       }
+      const moved = p.target !== v.target, why = text(f, "moveCause"), note = text(f, "moveNote");
+      if (moved && p.locked) {
+        if (!oneOf(CAUSES, why)) return { error: "Check the highlighted fields.", fields: { moveCause: "The programme is locked. Say why the target moved." } };
+        const long = tooLong(note, 500); if (long) return { error: "Check the highlighted fields.", fields: { moveNote: long } };
+        await sql`select set_config('app.delay_cause', ${why}, true), set_config('app.delay_note', ${note}, true)`;
+      }
       await sql`update projects set name = ${v.name}, site_location = ${v.location}, region = ${v.region}, category = ${v.category}, property_type = ${orNull(v.type)}, status = ${v.status}, stage = ${v.stage},
         project_manager_id = ${orNull(v.manager)}, kickoff_date = ${orNull(v.start)}, target_date = ${v.target}, contract_value = ${value}, scope_summary = ${orNull(v.scope)}, drawings_url = ${orNull(v.drawings)},
         hold_cause = ${v.status === "on_hold" ? v.cause : null}, hold_note = ${v.status === "on_hold" ? orNull(v.holdNote) : null},
         completed_on = ${v.status === "completed" ? sql`coalesce(completed_on, app.today())` : null} where id = ${p.id}`;
-      const moved = p.stage !== v.stage && oneOf(STAGES, v.stage), changed = p.status !== v.status && oneOf(STATUSES, v.status);
-      await log(sql, p.id, user.id, "project.updated", changed ? `changed status to ${STATUSES[v.status as keyof typeof STATUSES]}` : moved ? `moved the project to ${STAGES[v.stage as keyof typeof STAGES]}` : "updated project details");
+      // The last milestone is the handover. While dates are still open to change it follows the target; a locked date only moves on its own, with a reason.
+      const [last] = moved && !p.locked ? await sql`update project_milestones set due_date = ${v.target} where id = (select id from project_milestones where project_id = ${p.id} and kind = 'programme' order by sort desc, due_date desc nulls last limit 1)
+        and due_date = ${p.target} and completed_on is null and (start_date is null or start_date <= ${v.target}) returning title` : [];
+      if (moved) await log(sql, p.id, user.id, "project.target", `moved the target completion from ${day(p.target)} to ${day(v.target)}${p.locked ? `: ${CAUSES[why as keyof typeof CAUSES].toLowerCase()}` : last ? `, and ${last.title} with it` : ""}`);
+      if ((p.manager ?? "") !== v.manager) { const [m] = v.manager ? await sql`select full_name as name from employees where id = ${v.manager}` : []; await log(sql, p.id, user.id, "project.manager", m ? `made ${m.name} the project manager` : "removed the project manager"); }
+      const staged = p.stage !== v.stage && oneOf(STAGES, v.stage), changed = p.status !== v.status && oneOf(STATUSES, v.status);
+      await log(sql, p.id, user.id, "project.updated", changed ? `changed status to ${STATUSES[v.status as keyof typeof STATUSES]}` : staged ? `moved the project to ${STAGES[v.stage as keyof typeof STAGES]}` : "updated project details");
       return null;
     });
     if (r) return r;
   } catch (e) { return explain(e); }
   revalidatePath("/", "layout");
   redirect(`/projects/${code}`);
-}
-
-/** Shared wrapper for the small edits made on the project page. */
-async function onProject(code: string, run: (sql: Tx, projectId: string, userId: string) => Promise<FormState | void>): Promise<FormState> {
-  try {
-    const { user, demo } = await editor();
-    const r = await asUser(user.id, async (sql) => {
-      const [p] = await sql`select id from projects where project_code = ${code} and is_demo = ${demo}`;
-      if (!p) return { error: "This project no longer exists." };
-      return run(sql, p.id, user.id);
-    });
-    if (r?.error || r?.fields) return r;
-    revalidatePath("/", "layout");
-    return r ?? { ok: "Saved." };
-  } catch (e) { return explain(e); }
 }
 
 function readWork(f: FormData) {
@@ -191,6 +160,7 @@ function readWork(f: FormData) {
     notes: text(f, "notes"), waiting: text(f, "waiting"), outside: text(f, "outside"),
     state: text(f, "changeState"), approvedBy: text(f, "approvedBy"), approvedOn: text(f, "approvedOn"), evidence: text(f, "evidence"),
   };
+  for (const [k, max] of [["title", 200], ["notes", NOTES], ["outside", 160], ["approvedBy", SHORT], ["evidence", 500]] as const) { const m = tooLong(v[k], max); if (m) fields[k] = m; }
   if (v.title.length < 2) fields.title = "Describe the work.";
   if (!isDate(v.due)) fields.due = "Enter a due date.";
   if (!oneOf(WORK_CATEGORIES, v.category)) fields.category = "Choose a type.";
@@ -204,6 +174,7 @@ function readWork(f: FormData) {
     if (v.state === "approved") {
       if (v.approvedBy.length < 2) fields.approvedBy = "Who approved it on the client's side?";
       if (!isDate(v.approvedOn)) fields.approvedOn = "When did they approve it?";
+      else if (v.approvedOn > today()) fields.approvedOn = "This date is in the future.";
       if (v.evidence.length < 2) fields.evidence = "Where is the proof? For example the WhatsApp message date.";
     }
   }
@@ -234,18 +205,18 @@ export async function saveWork(code: string, taskId: string | null, _: FormState
       return { ok: "Added." };
     }
     if (!isUuid(taskId)) return { error: "This item no longer exists." };
-    const [t] = await sql`select t.status, t.change_state, t.change_amount::text as amount, ${version(sql, "t")} as version, exists (select from project_milestones m where m.change_id = t.id) as billed
+    const [t] = await sql`select t.status, t.change_state, t.change_amount::text as amount, ${version(sql, "t")} as version, exists (select from project_milestones m where m.change_id = t.id and m.reversed_at is null) as billed
       from project_tasks t where t.id = ${taskId} and t.project_id = ${id} for update of t`;
     if (!t) return { error: "This item no longer exists." };
     if (t.version !== text(f, "version")) return stale(sql, taskId, me);
     if (t.billed && (row.change_state !== "approved" || Number(row.change_amount) !== Number(t.amount)))
-      return { fields: { changeAmount: `This approval already made a payment stage of ${rm(Number(t.amount))}. Add a new change request for the difference.` } };
-    const dropped = row.change_state === "rejected" && t.change_state !== "rejected", revived = t.change_state === "rejected" && row.change_state !== "rejected";
-    await sql`update project_tasks set ${sql({ ...row, ...(dropped ? { status: "cancelled", completed_at: null } : revived ? { status: "not_started" } : {}) })} where id = ${taskId}`;
+      return { fields: { changeAmount: `This approval already made a payment stage of ${rm(Number(t.amount))}. Add a new change request for the difference, or reverse this change.` } };
+    const dropped = row.change_state === "rejected" && t.change_state !== "rejected", revived = row.change_state !== "rejected" && (t.change_state === "rejected" || (t.status === "cancelled" && row.change_state === "approved" && t.change_state !== "approved"));
+    await sql`update project_tasks set ${sql({ ...row, ...(dropped ? { status: "cancelled", completed_at: null } : revived ? { status: "not_started", completed_at: null } : {}) })} where id = ${taskId}`;
     await log(sql, id, me, "task.updated", `edited ${v.title}`);
     await billChange(sql, id, taskId, me, row);
     return { ok: "Saved." };
-  });
+  }, { form: f });
 }
 
 export async function setWorkStatus(code: string, taskId: string, status: string, cause?: string, note?: string): Promise<FormState> {
@@ -253,7 +224,8 @@ export async function setWorkStatus(code: string, taskId: string, status: string
   const blocked = status === "on_hold";
   if (blocked && !oneOf(CAUSES, cause ?? "")) return { fields: { cause: "Say what it is waiting for." } };
   return onProject(code, async (sql, id, me) => {
-    const line = (note ?? "").trim().slice(0, 500);
+    const line = (note ?? "").replaceAll("\0", "").trim().slice(0, 500);
+    if (blocked && line) { const [{ n }] = await sql`select coalesce(length(description), 0) as n from project_tasks where id = ${taskId} and project_id = ${id}`.then((r) => (r.length ? r : [{ n: 0 }])); if (n + line.length + 12 > NOTES) return { error: "The notes on this item are full. Edit the item and shorten them first." }; }
     const [t] = await sql`update project_tasks set status = ${status}, completed_at = ${status === "completed" ? sql`coalesce(completed_at, now())` : null}, waiting_for = ${blocked ? cause! : null}
       ${blocked && line ? sql`, description = concat_ws(E'\n', description, to_char(app.today(), 'FMDD Mon') || ': ' || ${line}::text)` : sql``}
       where id = ${taskId} and project_id = ${id} returning title`;
@@ -265,23 +237,25 @@ export async function setWorkStatus(code: string, taskId: string, status: string
 export async function setMilestoneDone(code: string, milestoneId: string, done: boolean): Promise<FormState> {
   if (!isUuid(milestoneId)) return { error: "Choose a milestone." };
   return onProject(code, async (sql, id, me) => {
+    const [now] = await sql`select title, completed_on as on, (select full_name from employees where id = verified_by) as by from project_milestones where id = ${milestoneId} and project_id = ${id} and kind = 'programme' for update`;
+    if (!now) return { error: "This milestone no longer exists." };
+    if (done && now.on) return { error: `${now.title} was already verified by ${now.by} on ${day(now.on)}.` };
+    if (!done && !now.on) return { ok: "Saved." };
     if (done) {
       const [{ open }] = await sql`select count(*)::int as open from project_tasks where milestone_id = ${milestoneId} and status not in ('completed','cancelled')`;
       if (open) return { error: `${open} linked work item${open > 1 ? "s are" : " is"} still open.` };
     }
-    const [m] = await sql`update project_milestones set completed_on = ${done ? sql`app.today()` : null}, verified_by = ${done ? me : null}
-      where id = ${milestoneId} and project_id = ${id} and kind = 'programme' returning title`;
-    if (!m) return { error: "This milestone no longer exists." };
-    await log(sql, id, me, done ? "milestone.completed" : "milestone.reopened", `${done ? "verified" : "reopened"} milestone ${m.title}`);
+    await sql`update project_milestones set completed_on = ${done ? sql`app.today()` : null}, verified_by = ${done ? me : null} where id = ${milestoneId}`;
+    await log(sql, id, me, done ? "milestone.completed" : "milestone.reopened", `${done ? "verified" : "reopened"} milestone ${now.title}`);
   });
 }
 
 export async function setMilestoneDue(code: string, milestoneId: string, due: string): Promise<FormState> {
   if (!isUuid(milestoneId) || !isDate(due)) return { error: "Enter a valid date." };
   return onProject(code, async (sql, id, me) => {
-    const [m] = await sql`update project_milestones set due_date = ${due} where id = ${milestoneId} and project_id = ${id} returning title`;
+    const [m] = await sql`update project_milestones set due_date = ${due} where id = ${milestoneId} and project_id = ${id} and kind = 'programme' returning title`;
     if (!m) return { error: "This milestone no longer exists." };
-    await log(sql, id, me, "milestone.rescheduled", `set ${m.title} due ${due}`);
+    await log(sql, id, me, "milestone.rescheduled", `set ${m.title} due ${day(due)}`);
   });
 }
 
@@ -289,6 +263,8 @@ export async function setMilestoneDue(code: string, milestoneId: string, due: st
 export async function saveMilestone(code: string, kind: "programme" | "payment", milestoneId: string | null, _: FormState, f: FormData): Promise<FormState> {
   const title = text(f, "title"), due = text(f, "due"), cause = text(f, "cause"), fields: Record<string, string> = {};
   const isPay = kind === "payment", amount = isPay ? money(text(f, "amount")) : null, weight = Number(text(f, "weight"));
+  const long = tooLong(title, 160);
+  if (long) fields.title = long;
   if (title.length < 2) fields.title = "Enter a name.";
   if (due && !isDate(due)) fields.due = "Enter a valid date.";
   if (isPay && (!amount || Number(amount) <= 0)) fields.amount = "Enter an amount above zero.";
@@ -318,18 +294,20 @@ export async function saveMilestone(code: string, kind: "programme" | "payment",
     await sql`update project_milestones set title = ${title}, due_date = ${orNull(due)}, ${isPay ? sql`amount_due = ${amount}` : sql`weight = ${weight}`} where id = ${milestoneId}`;
     await log(sql, id, me, moved ? "milestone.rescheduled" : "milestone.updated", moved && p.locked ? `moved ${title} from ${day(m.due)} to ${day(due)}: ${CAUSES[cause as keyof typeof CAUSES].toLowerCase()}` : moved ? `set ${title} due ${day(due)}` : `edited ${isPay ? "payment stage" : "milestone"} ${title}`);
     return { ok: "Saved." };
-  });
+  }, { money: isPay, form: f });
 }
 
 export async function removeMilestone(code: string, milestoneId: string): Promise<FormState> {
   if (!isUuid(milestoneId)) return { error: "This record no longer exists." };
   const r = await onProject(code, async (sql, id, me) => {
+    const [on] = await sql`select m.kind, p.status from project_milestones m join projects p on p.id = m.project_id where m.id = ${milestoneId} and m.project_id = ${id}`;
+    if (on?.kind === "programme" && (on.status === "completed" || on.status === "cancelled")) return { error: `This project is ${on.status}. Reopen the project first.` };
     const [used] = await sql`select 1 from project_tasks where milestone_id = ${milestoneId} union all select 1 from payment_receipts where milestone_id = ${milestoneId} limit 1`;
     if (used) return { error: "It has receipts or linked work items, so it cannot be removed." };
     const [m] = await sql`delete from project_milestones where id = ${milestoneId} and project_id = ${id} returning title, kind`;
     if (!m) return { error: "This cannot be removed. It is part of a locked programme, already verified, or bills an approved change." };
     await log(sql, id, me, "milestone.removed", `removed ${m.kind === "payment" ? "payment stage" : "milestone"} ${m.title}`);
-  });
+  }, { money: true });
   return r;
 }
 
@@ -361,26 +339,42 @@ export async function recordPayment(code: string, milestoneId: string, _: FormSt
     await sql`insert into payment_receipts (id, project_id, milestone_id, amount, received_on, method, reference, recorded_by) values (${receipt}, ${id}, ${milestoneId}, ${amount}, ${on}, ${method}, ${orNull(text(f, "reference").slice(0, 80))}, ${me})`;
     await log(sql, id, me, "payment.received", `recorded a client payment: ${rm(Number(amount))} for ${m.title}`);
     return { ok: "Payment recorded." };
-  });
+  }, { money: true, form: f });
 }
 
 export async function voidReceipt(code: string, receiptId: string, _: FormState, f: FormData): Promise<FormState> {
   const reason = text(f, "reason");
   if (reason.length < 3) return { fields: { reason: "Say why, for example wrong project." } };
+  if (reason.length > 300) return { fields: { reason: tooLong(reason, 300)! } };
   if (!isUuid(receiptId)) return { error: "This receipt no longer exists." };
   return onProject(code, async (sql, id, me) => {
     const [r] = await sql`update payment_receipts set voided_at = now(), voided_by = ${me}, void_reason = ${reason} where id = ${receiptId} and project_id = ${id} and voided_at is null returning amount::text as amount`;
     if (!r) return { error: "This receipt is already void." };
     await log(sql, id, me, "payment.voided", `voided a payment of ${rm(Number(r.amount))}: ${reason}`);
     return { ok: "Receipt voided." };
-  });
+  }, { money: true, form: f });
+}
+
+/** Takes back an approved, billed client change: its unpaid payment stage goes, the change becomes rejected, and the reason stays with it. */
+export async function reverseChange(code: string, taskId: string, reason: string): Promise<FormState> {
+  const why = String(reason ?? "").replaceAll("\0", "").trim();
+  if (why.length < 3) return { fields: { reason: "Say why, for example the client withdrew it." } };
+  if (why.length > 300) return { fields: { reason: tooLong(why, 300)! } };
+  if (!isUuid(taskId)) return { error: "This item no longer exists." };
+  return onProject(code, async (sql, id, me) => {
+    const [t] = await sql`select title from project_tasks where id = ${taskId} and project_id = ${id}`;
+    if (!t) return { error: "This item no longer exists." };
+    const [r] = await sql`select app.reverse_change(${id}, ${taskId}, ${why})::text as amount`;
+    await log(sql, id, me, "change.reversed", `reversed the client change ${t.title}, ${rm(Number(r.amount))}: ${why}`);
+    return { ok: "Change reversed." };
+  }, { money: true });
 }
 
 export async function markRead(id: string | null) {
-  const user = await auth.requireUser();
+  const user = await auth.requireUser(), demo = await auth.isDemoWorkspace();
   await asUser(user.id, async (sql) => id && /^\d+$/.test(id)
     ? sql`update notifications set read_at = now() where id = ${id} and read_at is null`
-    : sql`update notifications set read_at = now() where read_at is null`);
+    : sql`update notifications set read_at = now() where read_at is null and coalesce((select p.is_demo from projects p where p.id = notifications.project_id), false) = ${demo}`);
   revalidatePath("/", "layout");
 }
 

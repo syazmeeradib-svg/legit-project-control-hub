@@ -47,11 +47,14 @@ export type ProjectRow = {
   nextMilestone: string | null; nextMilestoneDue: string | null; openTasks: number; overdueTasks: number;
   delayDays: number; paymentsScheduled: number; paymentsReceived: number; isDemo: boolean;
   milestones: number; undated: number; verified: number | null; movedDays: number; locked: boolean; holdCause: Cause | null; holdNote: string | null; drawingsUrl: string | null; paymentsUndated: number; paymentsChanges: number; version: string;
+  /** Latest due date among milestones not yet verified. Later than the target means the two do not agree. */
+  lastOpenDue: string | null;
 };
 export type WorkRow = {
   id: string; title: string; category: WorkCategory; projectCode: string; projectName: string; assigneeId: string | null; assignee: string | null;
   start: string | null; due: string | null; priority: Priority; status: WorkStatus; milestoneId: string | null; milestone: string | null; description: string | null; location: string;
   waitingFor: Cause | null; outside: string | null; changeState: ChangeState | null; changeAmount: number | null; approvedBy: string | null; approvedOn: string | null; evidence: string | null; version: string;
+  projectStatus: Status; reversedOn: string | null; reverseReason: string | null;
 };
 export type PaymentRow = { id: string; title: string; projectCode: string; projectName: string; due: string | null; amount: number; received: number };
 export type AlertRow = { key: string; tone: Tone; kind: string; text: string; href: string };
@@ -62,7 +65,8 @@ export type DashboardData = {
   today: string;
   projects: ProjectRow[];
   deadlines: WorkRow[];
-  alerts: AlertRow[];
+  /** The 30 most serious. alertsTotal is the true number. */
+  alerts: AlertRow[]; alertsTotal: number;
   activity: ActivityRow[];
   stats: {
     active: number; started: number; delayed: number; dueSoon: number; overdue: number; dueByDay: number[];
@@ -73,7 +77,8 @@ export type DashboardData = {
 
 /** True only when every milestone has a date. Without that nobody can say a project is on programme. */
 export const isDated = (p: Pick<ProjectRow, "milestones" | "undated">) => p.milestones > 0 && p.undated === 0;
-export const sen = (n: number) => Math.round(n * 100) / 100;
+/** Rounds to the sen like the database: half a sen goes away from zero, and 0.5 x 1.15 is exactly half. */
+export const sen = (n: number) => (Math.sign(n) * Math.round(Number((Math.abs(n) * 100).toFixed(6)))) / 100;
 export const projectTone = (p: Pick<ProjectRow, "status" | "delayDays">): Tone =>
   p.status === "completed" ? "done" : p.status !== "active" ? "idle" : p.delayDays > 0 ? "critical" : "progress";
 export const projectLabel = (p: Pick<ProjectRow, "status" | "stage">) => (p.status === "active" ? STAGES[p.stage] : STATUSES[p.status]);
@@ -106,3 +111,66 @@ export const when = (iso: string) => {
   return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}, ${h % 12 || 12}:${String(d.getUTCMinutes()).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
 };
 export const initials = (name: string) => name.replace(/\(.*?\)/g, "").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+
+// Costs ------------------------------------------------------------------------------------------------
+/** Names only, to group the budget. Not a rate library and not company policy. */
+export const TRADES = ["Preliminaries", "Demolition and hacking", "Wet works", "Ceiling and partition", "Electrical", "Plumbing", "Air-conditioning", "Fire protection", "Flooring", "Painting and wall finishes", "Carpentry", "Countertop and stone", "Glass and metal", "Doors and hardware", "Loose furniture", "Lighting", "Curtain and soft furnishing", "Design and submission", "Transport and disposal", "Other"] as const;
+export const UNITS = ["lot", "nos", "sqft", "ft run", "m2", "m run", "set", "point", "sheet", "trip", "day", "month"] as const;
+export const PO_KINDS = { supply: "Supply of goods", subcontract: "Subcontract work", direct: "Already bought" } as const;
+export type PoKind = keyof typeof PO_KINDS;
+export const SUPPLIER_KINDS = { supplier: "Supplier", subcontractor: "Subcontractor" } as const;
+export type PoState = "draft" | "waiting" | "late" | "part" | "delivered" | "ongoing" | "closed" | "cancelled";
+export const PO_STATES: Record<PoState, [label: string, tone: Tone]> = {
+  draft: ["Draft", "idle"], waiting: ["Ordered", "progress"], late: ["Late", "critical"], part: ["Part delivered", "pending"],
+  delivered: ["Delivered", "done"], ongoing: ["Work ongoing", "progress"], closed: ["Closed", "done"], cancelled: ["Cancelled", "idle"],
+};
+export type PurchaseItem = { id: string; poId: string; description: string; qty: number; unit: string; accepted: number; rejected: number };
+export type PurchaseRow = {
+  id: string; no: string | null; kind: PoKind; status: "draft" | "issued" | "closed" | "cancelled"; projectCode: string; projectName: string; projectActive: boolean;
+  supplierId: string; supplier: string; expected: string | null; taskId: string | null; task: string | null; milestone: string | null; milestoneDue: string | null; receiptRef: string | null; notes: string | null; overReason: string | null; cancelReason: string | null;
+  issuedOn: string | null; issuedBy: string | null; createdBy: string; version: string; items: PurchaseItem[]; total: number | null;
+};
+/** Part delivered, delivered and late are worked out, never typed. */
+export const poState = (o: Pick<PurchaseRow, "status" | "kind" | "expected" | "items">, today: string): PoState => {
+  if (o.status !== "issued") return o.status === "closed" ? "closed" : o.status;
+  if (o.kind === "supply" && o.items.length && o.items.every((i) => i.accepted >= i.qty)) return "delivered";
+  if (o.expected && o.expected < today) return "late";
+  if (o.kind !== "supply") return "ongoing";
+  return o.items.some((i) => i.accepted > 0) ? "part" : "waiting";
+};
+export type ProjectCost = {
+  code: string; name: string; status: Status; stage: Stage; contract: number | null; sst: number | null; quotationRef: string | null; quotationDate: string | null; locked: boolean;
+  changes: number; revenue: number | null; lines: number; original: number | null; budget: number | null; committed: number; forecast: number | null; overLines: number; provisionalOpen: number; margin: number | null; marginPct: number | null;
+};
+export type BudgetLine = {
+  id: string; trade: string; description: string; qty: number; unit: string; unitCost: number; amount: number; provisional: boolean; done: boolean; changeId: string | null; change: string | null; changeApproved: boolean;
+  original: number | null; reason: string | null; budget: number; committed: number; forecast: number; version: string;
+};
+export type PoLine = { id: string; budgetLineId: string; budgetLine: string; description: string; qty: number; unit: string; unitPrice: number; tax: number; total: number; adjustment: boolean; reason: string | null; accepted: number; committed: number };
+export type DeliveryRow = { id: string; lineId: string; item: string; unit: string; on: string; doNo: string | null; accepted: number; rejected: number; remark: string | null; by: string; byId: string; voidedBy: string | null; voidReason: string | null };
+export type Supplier = { id: string; name: string; kind: keyof typeof SUPPLIER_KINDS; contact: string | null; phone: string | null; email: string | null; terms: string | null; active: boolean; orders: number; version: string };
+/** Quantities without trailing zeros: 12, 12.5 */
+export const qty = (n: number) => n.toLocaleString("en-MY", { maximumFractionDigits: 2 });
+
+/** Reads rows pasted from Excel: trade, description, quantity, unit, unit cost. Reports the first problem on each bad row. */
+export function parseBudget(text: string): { rows: { trade: string; description: string; qty: string; unit: string; cost: string }[]; bad: string[] } {
+  const rows = [], bad: string[] = [];
+  for (const [i, line] of text.split(/\r?\n/).entries()) {
+    if (!line.trim()) continue;
+    const c = line.split("\t").map((x) => x.trim().replace(/^"|"$/g, ""));
+    if (i === 0 && /^trade$/i.test(c[0] ?? "")) continue;
+    const num = (s = "") => s.replace(/[,\s]/g, "").replace(/^RM/i, ""), [trade = "", description = "", q, unit = "", cost] = c;
+    const problem = c.length < 5 ? "needs 5 columns" : trade.length < 2 || trade.length > 40 ? "trade is missing or too long" : description.length < 2 || description.length > 200 ? "description is missing or too long"
+      : !/^\d{1,9}(\.\d{1,2})?$/.test(num(q)) || Number(num(q)) <= 0 ? `quantity "${q}" is not a number above zero` : !unit || unit.length > 20 ? "unit is missing or too long" : !/^\d{1,11}(\.\d{1,2})?$/.test(num(cost)) ? `unit cost "${cost}" is not an amount` : "";
+    if (problem) bad.push(`Row ${i + 1}: ${problem}`); else rows.push({ trade, description, qty: num(q), unit, cost: num(cost) });
+  }
+  return { rows, bad };
+}
+
+/** RM amounts stay as decimal strings all the way to numeric(14,2). Commas only where thousands go, so 1,5 is refused instead of read as 15. */
+export const money = (s: string) => {
+  const v = s.replace(/\s/g, "").replace(/^RM/i, "");
+  return /^(\d{1,12}|\d{1,3}(,\d{3}){1,3})(\.\d{1,2})?$/.test(v) ? v.replaceAll(",", "") : null;
+};
+/** A real calendar day in this century: 30 February and the year 0207 are refused. */
+export const isDate = (s: string) => { const d = /^20\d{2}-\d{2}-\d{2}$/.test(s) ? new Date(`${s}T00:00:00Z`) : null; return !!d && !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s; };

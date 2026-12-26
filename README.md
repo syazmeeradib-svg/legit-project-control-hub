@@ -1,9 +1,10 @@
 # LEGIT INTERIOR Project Control Hub
 
-Internal web app (installable PWA) for project status, programme, work items and client payment stages. Phase 01: foundation.
+Internal web app (installable PWA) for project status, programme, work items, client payment stages, project budgets, purchase orders and deliveries.
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Roadmap](docs/ROADMAP.md)
+- [Development handover](DEVELOPMENT_HANDOVER.md): where things stand and what comes next
 
 ## Run on your computer
 Needs Node 22.18+ and PostgreSQL 16+ with a `hub` database and the login roles `id_cos_owner` and `id_cos_app` (`grant id_cos_app to id_cos_owner`).

@@ -1,9 +1,10 @@
 import "server-only";
 import { asUser, type Tx } from "./db";
 import { isDemoWorkspace, requireUser } from "./auth";
-import { day, daysBetween, isDated, rm, STAGES, type ActivityRow, type AlertRow, type Cause, type DashboardData, type NoticeRow, type PaymentRow, type ProjectRow, type WorkCategory, type WorkRow } from "./domain";
+import { day, daysBetween, isDated, rm, STAGES, when, type ActivityRow, type AlertRow, type Cause, type DashboardData, type NoticeRow, type PaymentRow, type ProjectRow, type WorkCategory, type WorkRow } from "./domain";
 
-async function scoped<T>(run: (sql: Tx, demo: boolean, userId: string) => Promise<T>) {
+/** Runs reads as the signed-in person, in the workspace they are viewing. */
+export async function scoped<T>(run: (sql: Tx, demo: boolean, userId: string) => Promise<T>) {
   const user = await requireUser();
   const demo = await isDemoWorkspace();
   return asUser(user.id, (sql) => run(sql, demo, user.id));
@@ -11,20 +12,24 @@ async function scoped<T>(run: (sql: Tx, demo: boolean, userId: string) => Promis
 
 /** Microsecond timestamp sent with every edit form. If the record moved on in the meantime, the save is refused. */
 export const version = (sql: Tx, alias: string) => sql`to_char(${sql(alias)}.updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US')`;
+/** Days later than agreed: the furthest milestone, or the target itself if that moved further since the programme was locked. */
+const movedDays = (sql: Tx) => sql`greatest(o.moved_days, o.target_date - (select v.old_target from target_moves v where v.project_id = o.id order by v.id limit 1))`;
 const projectColumns = (sql: Tx) => sql`
   o.id, o.project_code as code, o.name, o.site_location as location, o.region, o.property_type as "propertyType", o.category, o.status, o.stage,
   o.client_name as "clientName", o.project_manager_id as "managerId", o.project_manager_name as "managerName",
   o.contract_value::float8 as "contractValue", o.kickoff_date as start, o.target_date as target, o.completed_on as "completedOn", o.progress, o.planned_progress as planned,
   o.next_milestone as "nextMilestone", o.next_milestone_due as "nextMilestoneDue", o.open_tasks as "openTasks", o.overdue_tasks as "overdueTasks",
   o.delay_days as "delayDays", o.payments_scheduled::float8 as "paymentsScheduled", o.payments_received::float8 as "paymentsReceived", o.is_demo as "isDemo",
-  o.milestones, o.undated, o.verified_progress as verified, o.moved_days as "movedDays", o.programme_locked_at is not null as locked, o.hold_cause as "holdCause", o.hold_note as "holdNote",
+  o.milestones, o.undated, o.verified_progress as verified, ${movedDays(sql)} as "movedDays",
+  (select max(l.due_date) from project_milestones l where l.project_id = o.id and l.kind = 'programme' and l.completed_on is null) as "lastOpenDue", o.programme_locked_at is not null as locked, o.hold_cause as "holdCause", o.hold_note as "holdNote",
   o.drawings_url as "drawingsUrl", o.payments_undated as "paymentsUndated", o.payments_changes::float8 as "paymentsChanges", ${version(sql, "o")} as version`;
 
 const workColumns = (sql: Tx) => sql`
   t.id, t.title, t.category, p.project_code as "projectCode", p.name as "projectName", t.assignee_id as "assigneeId", e.full_name as assignee,
   t.start_date as start, t.due_date as due, t.priority, t.status, t.milestone_id as "milestoneId", m.title as milestone, t.description, p.site_location as location,
   t.waiting_for as "waitingFor", t.outside_company as outside, t.change_state as "changeState", t.change_amount::float8 as "changeAmount", t.approved_by_client as "approvedBy", t.approved_on as "approvedOn",
-  t.approval_evidence as evidence, ${version(sql, "t")} as version`;
+  t.approval_evidence as evidence, ${version(sql, "t")} as version, p.status as "projectStatus",
+  (t.reversed_at at time zone 'Asia/Kuala_Lumpur')::date as "reversedOn", t.reverse_reason as "reverseReason"`;
 const workFrom = (sql: Tx) => sql`
   from project_tasks t join projects p on p.id = t.project_id
   left join employees e on e.id = t.assignee_id left join project_milestones m on m.id = t.milestone_id`;
@@ -41,7 +46,7 @@ const activity = (sql: Tx, demo: boolean, projectId: string | null, limit: numbe
 const payments = (sql: Tx, demo: boolean) => sql<PaymentRow[]>`
   select m.id, m.title, p.project_code as "projectCode", p.name as "projectName", m.due_date as due, m.amount_due::float8 as amount, m.amount_received::float8 as received
   from project_milestones m join projects p on p.id = m.project_id
-  where m.kind = 'payment' and p.is_demo = ${demo} and p.status <> 'cancelled' and m.amount_received < m.amount_due order by m.due_date nulls last`;
+  where m.kind = 'payment' and p.is_demo = ${demo} and p.status <> 'cancelled' and m.reversed_at is null and m.amount_received < m.amount_due order by m.due_date nulls last`;
 
 export const getProjects = () => scoped((sql, demo) => projects(sql, demo));
 export const getPayments = () => scoped((sql, demo) => payments(sql, demo));
@@ -55,6 +60,12 @@ export const getDashboard = () => scoped(async (sql, demo): Promise<DashboardDat
   const pay = [...(await payments(sql, demo))];
   const recent = [...(await activity(sql, demo, null, 8))];
 
+  // Goods ordered and not all here by their date. The linked work item would say the same thing twice, so it is left out below.
+  const lateOrders = [...(await sql<{ id: string; no: string; supplier: string; projectName: string; expected: string; taskId: string | null }[]>`
+    select o.id, o.po_no as no, s.name as supplier, p.name as "projectName", o.expected_on as expected, o.task_id as "taskId" from purchase_orders o join projects p on p.id = o.project_id join suppliers s on s.id = o.supplier_id
+    where p.is_demo = ${demo} and p.status = 'active' and o.status = 'issued' and o.kind = 'supply' and o.expected_on < ${today}
+      and o.id in (select i.po_id from app.purchase_items(${demo}) i where i.accepted < i.qty) order by o.expected_on`)], ordered = new Set(lateOrders.map((o) => o.taskId));
+
   const late = (d: string | null) => !!d && d < today;
   const activeProjects = list.filter((p) => p.status === "active");
   const of = (c: WorkCategory) => open.filter((w) => w.category === c);
@@ -67,7 +78,8 @@ export const getDashboard = () => scoped(async (sql, demo): Promise<DashboardDat
     ...activeProjects.filter((p) => p.delayDays === 0 && !isDated(p)).map((p): AlertRow => ({ key: `n${p.id}`, tone: "pending", kind: "Dates not set", text: `${p.name}, ${p.milestones ? `${p.undated} of ${p.milestones} milestones have no date` : "no milestones yet"}`, href: `/projects/${p.code}#programme` })),
     ...of("change_request").map((w): AlertRow => ({ key: `r${w.id}`, tone: late(w.due) ? "critical" : "pending", kind: `Client change, ${w.changeState}`, text: `${w.title}, ${w.projectName}`, href: `/projects/${w.projectCode}#work` })),
     ...of("permit").map((w): AlertRow => ({ key: `m${w.id}`, tone: late(w.due) ? "critical" : "pending", kind: "Permit", text: `${w.title}, ${w.projectName}`, href: `/projects/${w.projectCode}#work` })),
-    ...of("procurement").filter((w) => late(w.due)).map((w): AlertRow => ({ key: `p${w.id}`, tone: "critical", kind: "Material late", text: `${w.title}, ${w.projectName}`, href: `/projects/${w.projectCode}#work` })),
+    ...lateOrders.map((o): AlertRow => ({ key: `o${o.id}`, tone: "critical", kind: "Delivery late", text: `${o.no} from ${o.supplier}, ${o.projectName}, expected ${day(o.expected, false)}`, href: `/procurement/${o.id}` })),
+    ...of("procurement").filter((w) => late(w.due) && !ordered.has(w.id)).map((w): AlertRow => ({ key: `p${w.id}`, tone: "critical", kind: "Material late", text: `${w.title}, ${w.projectName}`, href: `/projects/${w.projectCode}#work` })),
     ...of("client_approval").map((w): AlertRow => ({ key: `c${w.id}`, tone: "pending", kind: "Client approval", text: `${w.title}, ${w.projectName}`, href: `/projects/${w.projectCode}#work` })),
     ...of("site_issue").map((w): AlertRow => ({ key: `s${w.id}`, tone: late(w.due) ? "critical" : "pending", kind: "Site issue", text: `${w.title}, ${w.projectName}`, href: `/projects/${w.projectCode}#work` })),
     ...open.filter((w) => late(w.due) && (w.category === "task" || w.category === "design")).map((w): AlertRow => ({ key: `t${w.id}`, tone: "critical", kind: "Overdue task", text: `${w.title}, ${w.projectName}`, href: `/projects/${w.projectCode}#work` })),
@@ -79,7 +91,7 @@ export const getDashboard = () => scoped(async (sql, demo): Promise<DashboardDat
   const dueByDay = Array.from({ length: 7 }, (_, i) => open.filter((w) => w.due && daysBetween(today, w.due) === i).length);
   const sum = (xs: number[]) => Math.round(xs.reduce((a, b) => a + b, 0) * 100) / 100;
   return {
-    today, projects: list, deadlines: open.filter((w) => w.due).slice(0, 8), alerts, activity: recent,
+    today, projects: list, deadlines: open.filter((w) => w.due).slice(0, 8), alerts: alerts.slice(0, 30), alertsTotal: alerts.length, activity: recent,
     stats: {
       active: activeProjects.length, started: activeProjects.filter((p) => p.start && p.start <= today).length, delayed: activeProjects.filter((p) => p.delayDays > 0).length,
       dueSoon: dueByDay.reduce((a, b) => a + b, 0), overdue: open.filter((w) => late(w.due)).length, dueByDay,
@@ -92,19 +104,35 @@ export const getDashboard = () => scoped(async (sql, demo): Promise<DashboardDat
   };
 });
 
-export const getWork = (category?: WorkCategory, onlyOpen = true) => scoped(async (sql, demo) => [...(await sql<WorkRow[]>`
-  select ${workColumns(sql)} ${workFrom(sql)} where p.is_demo = ${demo}
-  and (${category ?? null}::text is null or t.category::text = ${category ?? null}) and (not ${onlyOpen} or t.status not in ('completed','cancelled'))
-  order by t.due_date nulls last limit 300`)]);
+/** Work on closed projects is left out. An item on a project that is on hold stays, marked by projectStatus. */
+const workWhere = (sql: Tx, demo: boolean, category: WorkCategory | undefined, onlyOpen: boolean) => sql`where p.is_demo = ${demo} and p.status in ('active','on_hold')
+  and (${category ?? null}::text is null or t.category::text = ${category ?? null}) and (not ${onlyOpen} or t.status not in ('completed','cancelled'))`;
+const workRows = async (sql: Tx, demo: boolean, category?: WorkCategory, onlyOpen = true) => [...(await sql<WorkRow[]>`
+  select ${workColumns(sql)} ${workFrom(sql)} ${workWhere(sql, demo, category, onlyOpen)} order by t.due_date nulls last, t.id limit 300`)];
+export const getWork = (category?: WorkCategory, onlyOpen = true) => scoped((sql, demo) => workRows(sql, demo, category, onlyOpen));
+/** The first 300 open items, and how many there really are. */
+export const getWorkPage = (category?: WorkCategory) => scoped(async (sql, demo): Promise<{ rows: WorkRow[]; total: number }> => {
+  const [{ total }] = await sql`select count(*)::int as total from project_tasks t join projects p on p.id = t.project_id ${workWhere(sql, demo, category, true)}`;
+  return { rows: await workRows(sql, demo, category), total };
+});
 
 export type Milestone = { id: string; kind: "programme" | "payment"; title: string; weight: number; start: string | null; due: string | null; completedOn: string | null; verifiedBy: string | null; selfVerified: boolean; amount: number | null; received: number | null; tasks: number; tasksDone: number; baseline: string | null; changeId: string | null; version: string };
 export type Receipt = { id: string; stageId: string; stage: string; amount: number; on: string; method: string; reference: string | null; by: string; voidedBy: string | null; voidReason: string | null };
 export type Move = { id: string; title: string; from: string | null; to: string; cause: Cause; note: string | null; by: string | null; at: string };
 export type AuditRow = { id: string; at: string; actor: string | null; record: string; action: string; changes: { field: string; from: string; to: string }[] };
 
-const shown = (field: string, v: unknown) => v == null ? "empty" : typeof v === "number" && /amount|value/.test(field) ? rm(v) : String(v).replaceAll("_", " ");
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, STAMP = /^\d{4}-\d{2}-\d{2}T[\d:.]+(\+00:00|Z)$/;
+const shown = (field: string, v: unknown, names: Map<string, string>) => v == null || v === "" ? "empty" : typeof v === "boolean" ? (v ? "yes" : "no") : typeof v === "number" ? (/amount|value|cost|price|sst|tax|total/.test(field) ? rm(v) : String(v))
+  : typeof v !== "string" ? JSON.stringify(v) : UUID.test(v) ? names.get(v) ?? "a removed record" : STAMP.test(v) ? when(v) : /^\d{4}-\d{2}-\d{2}$/.test(v) ? day(v) : /note|description|reason|summary|title|name|url|reference|evidence|company/.test(field) ? v : v.replaceAll("_", " ");
+/** Field history stores ids. People read names. */
+async function namesOf(sql: Tx, rows: readonly Record<string, any>[]) {
+  const ids = [...new Set(rows.flatMap((r) => [r.old_values, r.new_values]).flatMap((v) => Object.values(v ?? {})).filter((v): v is string => typeof v === "string" && UUID.test(v)))];
+  return new Map(ids.length ? (await sql`select id, full_name as name from employees where id = any(${ids}::uuid[]) union all select id, title from project_milestones where id = any(${ids}::uuid[]) union all select id, title from project_tasks where id = any(${ids}::uuid[])
+    union all select id, name from clients where id = any(${ids}::uuid[]) union all select id, name from suppliers where id = any(${ids}::uuid[]) union all select id, description from project_budget_lines where id = any(${ids}::uuid[])`).map((r) => [r.id as string, r.name as string]) : []);
+}
 
 export const getProject = (code: string) => scoped(async (sql, demo) => {
+  if (code.includes("\0")) return null;
   const [project] = await sql<(ProjectRow & { scope: string | null; sqft: number | null; clientPhone: string | null })[]>`
     select ${projectColumns(sql)}, o.scope_summary as scope, o.built_up_sqft as sqft, c.phone as "clientPhone"
     from project_overview o join clients c on c.id = o.client_id where o.project_code = ${code} and o.is_demo = ${demo}`;
@@ -116,33 +144,37 @@ export const getProject = (code: string) => scoped(async (sql, demo) => {
       exists (select from project_tasks t where t.milestone_id = m.id and t.assignee_id = m.verified_by) as "selfVerified",
       (select count(*)::int from project_tasks t where t.milestone_id = m.id and t.status <> 'cancelled') as tasks,
       (select count(*)::int from project_tasks t where t.milestone_id = m.id and t.status = 'completed') as "tasksDone"
-    from project_milestones m left join employees v on v.id = m.verified_by where m.project_id = ${project.id} order by m.sort, m.due_date`)];
+    from project_milestones m left join employees v on v.id = m.verified_by where m.project_id = ${project.id} and m.reversed_at is null order by m.sort, m.due_date`)];
   const work = [...(await sql<WorkRow[]>`select ${workColumns(sql)} ${workFrom(sql)} where t.project_id = ${project.id}
     order by (t.status in ('completed','cancelled')), t.due_date nulls last`)];
   const members = [...(await sql<{ id: string; name: string; responsibility: string }[]>`
     select e.id, e.full_name as name, m.responsibility from project_members m join employees e on e.id = m.employee_id where m.project_id = ${project.id} order by m.created_at, e.full_name`)];
-  const audit = (await sql`
+  const history = await sql`
     select a.id::text, to_char(a.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at, e.full_name as actor, a.record_type as record, a.action, a.old_values, a.new_values
-    from audit_log a left join employees e on e.id = a.actor_id where a.project_id = ${project.id} and a.action = 'update' order by a.id desc limit 20`)
-    .map((r): AuditRow => ({ id: r.id, at: r.at, actor: r.actor, record: r.record, action: r.action,
-      changes: Object.keys(r.new_values ?? {}).filter((k) => !["completed_at", "verified_by", "programme_locked_by"].includes(k)).map((k) => ({ field: k.replaceAll("_", " "), from: shown(k, r.old_values?.[k]), to: shown(k, r.new_values[k]) })) }));
+    from audit_log a left join employees e on e.id = a.actor_id where a.project_id = ${project.id} and a.action = 'update' order by a.id desc limit 20`, names = await namesOf(sql, history);
+  const audit = history.map((r): AuditRow => ({ id: r.id, at: r.at, actor: r.actor, record: r.record, action: r.action,
+      changes: Object.keys(r.new_values ?? {}).filter((k) => !["completed_at", "verified_by", "programme_locked_by"].includes(k)).map((k) => ({ field: k.replace(/_id$/, "").replaceAll("_", " "), from: shown(k, r.old_values?.[k], names), to: shown(k, r.new_values[k], names) })) }));
   const receipts = [...(await sql<Receipt[]>`
     select r.id, r.milestone_id as "stageId", m.title as stage, r.amount::float8 as amount, r.received_on as on, r.method, r.reference, e.full_name as by, v.full_name as "voidedBy", r.void_reason as "voidReason"
     from payment_receipts r join project_milestones m on m.id = r.milestone_id join employees e on e.id = r.recorded_by left join employees v on v.id = r.voided_by
     where r.project_id = ${project.id} order by r.received_on desc, r.created_at desc`)];
   const moves = [...(await sql<Move[]>`
     select v.id::text, m.title, v.old_due as from, v.new_due as to, v.cause, v.note, e.full_name as by, to_char(v.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at
-    from milestone_moves v join project_milestones m on m.id = v.milestone_id left join employees e on e.id = v.moved_by where v.project_id = ${project.id} order by v.id desc`)];
+    from milestone_moves v join project_milestones m on m.id = v.milestone_id left join employees e on e.id = v.moved_by where v.project_id = ${project.id}
+    union all select 't' || v.id, 'Target completion', v.old_target, v.new_target, v.cause, v.note, e.full_name, to_char(v.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+    from target_moves v left join employees e on e.id = v.moved_by where v.project_id = ${project.id} order by at desc`)];
   return { project, today: today as string, milestones, receipts, moves, work, members, audit, activity: [...(await activity(sql, demo, project.id, 20))] };
 });
 
+/** `workspace` goes into every create form as a hidden field, so a save after another tab switched workspace is refused. */
 export const getFormOptions = () => scoped(async (sql, demo) => ({
+  workspace: demo ? "demo" as const : "live" as const,
   people: [...(await sql<{ id: string; name: string; role: string }[]>`select id, full_name as name, role_code as role from employees where is_active and is_demo = ${demo} order by full_name`)],
   clients: [...(await sql<{ id: string; name: string }[]>`select id, name from clients where is_demo = ${demo} order by name`)],
 }));
 
 export const getNotices = () => scoped(async (sql, demo) => {
-  await sql`select app.refresh_my_notifications()`;
+  await sql`select app.refresh_my_notifications(), app.refresh_purchase_notices()`;
   return [...(await sql<NoticeRow[]>`select n.id::text, n.kind, n.title, to_char(n.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at, n.read_at is not null as read, p.project_code as "projectCode"
     from notifications n left join projects p on p.id = n.project_id where coalesce(p.is_demo, false) = ${demo} order by (n.read_at is not null), n.id desc limit 100`)];
 });
@@ -151,13 +183,15 @@ export const getMyWork = () => scoped(async (sql, demo, me) => [...(await sql<Wo
   select ${workColumns(sql)} ${workFrom(sql)} where p.is_demo = ${demo} and t.assignee_id = ${me} and p.status = 'active' and t.status not in ('completed','cancelled')
   order by t.due_date nulls last, t.priority desc limit 200`)]);
 
+/** Malaysia time, in a form Excel reads as a date. */
+const local = (sql: Tx, column: string) => sql`to_char(${sql(column)} at time zone 'Asia/Kuala_Lumpur', 'YYYY-MM-DD HH24:MI:SS')`;
 /** Flat tables for the CSV export. Row-level security still applies. */
 export const getExport = (what: string) => scoped(async (sql, demo): Promise<Record<string, unknown>[] | null> => {
   switch (what) {
-    case "projects": return [...(await sql`select project_code, name, client_name, site_location, region, category, status, stage, project_manager_name, contract_value, kickoff_date, target_date, completed_on, progress, verified_progress, planned_progress, delay_days, moved_days, payments_scheduled, payments_received from project_overview where is_demo = ${demo} order by project_code`)];
-    case "programme": return [...(await sql`select p.project_code, m.kind, m.title, m.weight, m.baseline_due as agreed_date, m.due_date, m.completed_on, e.full_name as verified_by, m.amount_due, m.amount_received from project_milestones m join projects p on p.id = m.project_id left join employees e on e.id = m.verified_by where p.is_demo = ${demo} order by p.project_code, m.kind, m.sort`)];
-    case "work": return [...(await sql`select p.project_code, t.category, t.title, t.status, t.priority, e.full_name as assigned_to, t.outside_company, t.due_date, t.waiting_for, t.change_state, t.change_amount, t.approved_by_client, t.approved_on, t.approval_evidence, t.description as notes, t.created_at::text, t.completed_at::text from project_tasks t join projects p on p.id = t.project_id left join employees e on e.id = t.assignee_id where p.is_demo = ${demo} order by p.project_code, t.due_date`)];
-    case "receipts": return [...(await sql`select p.project_code, m.title as stage, r.amount, r.received_on, r.method, r.reference, e.full_name as recorded_by, r.created_at::text, r.voided_at::text, v.full_name as voided_by, r.void_reason from payment_receipts r join project_milestones m on m.id = r.milestone_id join projects p on p.id = r.project_id join employees e on e.id = r.recorded_by left join employees v on v.id = r.voided_by where p.is_demo = ${demo} order by r.received_on, r.created_at`)];
+    case "projects": return [...(await sql`select project_code, name, client_name, site_location, region, category, status, stage, project_manager_name, contract_value, kickoff_date, target_date, completed_on, progress, verified_progress, planned_progress, delay_days, ${movedDays(sql)} as moved_days, payments_scheduled, payments_received from project_overview o where is_demo = ${demo} order by project_code`)];
+    case "programme": return [...(await sql`select p.project_code, m.kind, m.title, m.weight, m.baseline_due as agreed_date, m.due_date, m.completed_on, e.full_name as verified_by, m.amount_due, m.amount_received from project_milestones m join projects p on p.id = m.project_id left join employees e on e.id = m.verified_by where p.is_demo = ${demo} and m.reversed_at is null order by p.project_code, m.kind, m.sort`)];
+    case "work": return [...(await sql`select p.project_code, t.category, t.title, t.status, t.priority, e.full_name as assigned_to, t.outside_company, t.due_date, t.waiting_for, t.change_state, t.change_amount, t.approved_by_client, t.approved_on, t.approval_evidence, t.description as notes, ${local(sql, "t.reversed_at")} as reversed_at, t.reverse_reason, ${local(sql, "t.created_at")} as created_at, ${local(sql, "t.completed_at")} as completed_at from project_tasks t join projects p on p.id = t.project_id left join employees e on e.id = t.assignee_id where p.is_demo = ${demo} order by p.project_code, t.due_date`)];
+    case "receipts": return [...(await sql`select p.project_code, m.title as stage, r.amount, r.received_on, r.method, r.reference, e.full_name as recorded_by, ${local(sql, "r.created_at")} as created_at, ${local(sql, "r.voided_at")} as voided_at, v.full_name as voided_by, r.void_reason from payment_receipts r join project_milestones m on m.id = r.milestone_id join projects p on p.id = r.project_id join employees e on e.id = r.recorded_by left join employees v on v.id = r.voided_by where p.is_demo = ${demo} order by r.received_on, r.created_at`)];
     default: return null;
   }
 });
@@ -184,3 +218,11 @@ export const search = (q: string) => scoped(async (sql, demo) => {
     (select 'Work item', t.title, p.project_code || ', ' || p.name, '/projects/' || p.project_code || '#work'
      from project_tasks t join projects p on p.id = t.project_id where p.is_demo = ${demo} and t.title ilike ${like} order by t.updated_at desc limit 6)`)];
 });
+
+/** Choices for the quick "Add work item" form: open projects with their unverified milestones, and who can be assigned. */
+export const getWorkOptions = () => scoped(async (sql, demo) => ({
+  projects: [...(await sql<{ code: string; name: string; milestones: { id: string; title: string }[] }[]>`
+    select p.project_code as code, p.name, coalesce((select json_agg(json_build_object('id', m.id, 'title', m.title) order by m.sort) from project_milestones m where m.project_id = p.id and m.kind = 'programme' and m.completed_on is null), '[]') as milestones
+    from projects p where p.is_demo = ${demo} and p.status in ('active','on_hold') order by (p.status = 'active') desc, p.name`)],
+  people: [...(await sql<{ id: string; name: string }[]>`select id, full_name as name from employees where is_active and is_demo = ${demo} order by full_name`)],
+}));

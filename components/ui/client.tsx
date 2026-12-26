@@ -1,6 +1,6 @@
 "use client";
-import { createContext, startTransition, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { unstable_rethrow } from "next/navigation";
+import { createContext, startTransition, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { unstable_rethrow, usePathname } from "next/navigation";
 import { useActionState } from "react";
 import type { FormState } from "@/lib/actions";
 import { Icon } from "./icons";
@@ -10,9 +10,30 @@ const LOST = "Not confirmed as saved. Your text is still here. Check the signal 
 export async function safely(run: () => Promise<FormState>): Promise<FormState> {
   try { return await run(); } catch (e) { unstable_rethrow(e); return { error: LOST }; }
 }
+/** With onOk the form closes on success, so a toast says that it was saved. Without it the form shows its own result. */
 export function useAction(action: (s: FormState, f: FormData) => Promise<FormState>, onOk?: () => void) {
-  return useActionState<FormState, FormData>(async (s, f) => { const r = await safely(() => action(s, f)); if (r?.ok) onOk?.(); return r; }, null);
+  const toast = useToast();
+  return useActionState<FormState, FormData>(async (s, f) => { const r = await safely(() => action(s, f)); if (r?.ok && onOk) { toast(r.ok); onOk(); } return r; }, null);
 }
+type Toast = { msg?: string; undo?: () => void; bad?: FormState };
+const Toasts = createContext<(t: Toast) => void>(() => {});
+/** One message at a time, always in view. Errors stay until closed; the rest leave by themselves unless pointed at. */
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [t, setT] = useState<(Toast & { id: number }) | null>(null), [hold, setHold] = useState(false), n = useRef(0), path = usePathname();
+  const show = useCallback((x: Toast) => { setHold(false); setT({ ...x, id: ++n.current }); }, []), hide = () => { setHold(false); setT(null); };
+  useEffect(() => { setT((x) => (x?.bad ? null : x)); }, [path]);
+  useEffect(() => { if (!t || t.bad || hold) return; const k = setTimeout(() => setT(null), t.undo ? 9000 : 5000); return () => clearTimeout(k); }, [t, hold]);
+  const x = <button type="button" className="icon" aria-label="Close message" onClick={hide}><Icon n="close" s={16} /></button>;
+  return <Toasts value={show}>{children}<div className="toasts" onPointerEnter={() => setHold(true)} onPointerLeave={() => setHold(false)} onFocus={() => setHold(true)} onBlur={() => setHold(false)}>
+    <div role="status">{t && !t.bad && <div key={t.id} className="toast dark"><span className="grow">{t.msg}</span>{t.undo && <button type="button" className="btn sm" onClick={() => { hide(); t.undo!(); }}>Undo</button>}{x}</div>}</div>
+    {t?.bad && <div key={t.id} className="toast bad"><FormNote s={t.bad} />{x}</div>}</div></Toasts>;
+}
+/** toast("Order saved."), or toast("Order cancelled.", () => reopen()) to offer Undo. */
+export const useToast = () => { const show = useContext(Toasts); return useCallback((msg: string, undo?: () => void) => show({ msg, undo }), [show]); };
+/** Shows the outcome of an action that has no form of its own: the server's reason if it refused, otherwise the message. */
+export const useReport = () => { const show = useContext(Toasts); return useCallback((s: FormState, msg?: string, undo?: () => void) => {
+  const why = s?.error ?? Object.values(s?.fields ?? {})[0]; show(why ? { bad: { ...s, error: why } } : { msg: msg ?? s?.ok ?? "Saved.", undo });
+}, [show]); };
 export const FormNote = ({ s }: { s: FormState }) => !s?.error ? null : <div className="note t-critical full" role="alert">{s.error}{s.signIn && <> <a href="/login" target="_blank" rel="noreferrer">Sign in on a new tab</a>, then press save again here.</>}{s.stale && <> <button type="button" className="btn sm" onClick={() => location.reload()}>Load latest</button></>}</div>;
 
 export function Field({ label, name, error, hint, children, as = "input", full, ...rest }: { label: string; name: string; error?: string; hint?: string; children?: ReactNode; as?: "input" | "select" | "textarea"; full?: boolean } & Record<string, unknown>) {
@@ -26,27 +47,46 @@ export function Field({ label, name, error, hint, children, as = "input", full, 
   );
 }
 const Pending = createContext(false);
+/** What the page around a form knows about the person: the workspace it was drawn for, and whether costs are open to them. */
+export const Session = createContext<{ workspace?: "live" | "demo"; canSeeCost: boolean }>({ canSeeCost: false });
 /** Sends a server action without React's automatic form reset, which would silently undo dropdown choices after an error. */
 export function ActionForm({ action, pending, children, className, version }: { action: (f: FormData) => void; pending: boolean; children: ReactNode; className?: string; version?: string }) {
-  // The id makes a repeated save harmless. The version catches a form that is out of date.
-  const [id] = useState(() => crypto.randomUUID()), [v] = useState(version);
-  return <form noValidate className={className} method="post" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); f.set("id", id); if (v) f.set("version", v); startTransition(() => action(f)); }}><Pending value={pending}>{children}</Pending></form>;
+  // The id makes a repeated save harmless. The version catches a form that is out of date. The workspace is the one the form was opened in, even if another tab switches.
+  const now = useContext(Session).workspace, [id] = useState(() => crypto.randomUUID()), [v] = useState(version), [workspace] = useState(now);
+  // A long form on a phone hides the message above the button, so the first problem is brought into view once the answer is back.
+  const form = useRef<HTMLFormElement>(null), sent = useRef(false);
+  useEffect(() => {
+    if (pending) { sent.current = true; return; }
+    if (!sent.current) return; sent.current = false;
+    const field = form.current?.querySelector<HTMLElement>("[aria-invalid=true]");
+    if (field) { field.focus({ preventScroll: true }); field.scrollIntoView({ block: "center" }); } else form.current?.querySelector("[role=alert]")?.scrollIntoView({ block: "center" });
+  }, [pending]);
+  return <form ref={form} noValidate className={className} method="post" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); f.set("id", id); if (v) f.set("version", v); if (workspace && !f.has("workspace")) f.set("workspace", workspace); startTransition(() => action(f)); }}><Pending value={pending}>{children}</Pending></form>;
 }
 export function Submit({ children, className = "btn pri", busy = "Saving" }: { children: ReactNode; className?: string; busy?: string }) {
   const pending = useContext(Pending);
   return <button className={className} disabled={pending}>{pending ? `${busy}…` : children}</button>;
 }
+const Leave = createContext<(() => void) | null>(null);
+/** For a Cancel button inside a dialog: asks first when something was typed. */
+export const useLeave = (close: () => void) => useContext(Leave) ?? close;
+/** Closes on Esc, the close button, or a press that starts and ends outside. If a form inside was changed, it asks before the text is lost. */
 export function Dialog({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null), id = useId();
-  useEffect(() => { const d = ref.current; if (open && !d?.open) d?.showModal(); if (!open && d?.open) d.close(); }, [open]);
+  const ref = useRef<HTMLDialogElement>(null), id = useId(), outside = useRef(false), typed = useRef(false), [ask, setAsk] = useState(false);
+  useEffect(() => { const d = ref.current; typed.current = false; setAsk(false); if (open && !d?.open) d?.showModal(); if (!open && d?.open) d.close(); }, [open]);
+  const leave = () => { if (typed.current) setAsk(true); else onClose(); };
   return (
-    <dialog ref={ref} aria-labelledby={id} onClose={() => open && onClose() /* arrives late: must not close a dialog that opened next */} onClick={(e) => e.target === ref.current && onClose()}>
-      {open && <div className="dlg"><div className="between"><h2 id={id}>{title}</h2><button type="button" className="icon" aria-label="Close" onClick={onClose}><Icon n="close" /></button></div>{children}</div>}
+    <dialog ref={ref} aria-labelledby={id} onClose={() => open && onClose() /* arrives late: must not close a dialog that opened next */}
+      onKeyDown={(e) => { if (e.key !== "Escape") return; e.stopPropagation(); e.preventDefault(); leave(); }} onCancel={(e) => { if (e.target !== ref.current) return; e.preventDefault(); leave(); }}
+      onInput={(e) => { if ((e.target as Element).closest("form[method=post]")) typed.current = true; }}
+      onPointerDown={(e) => { outside.current = e.target === ref.current; }} onClick={(e) => { if (e.target === ref.current && outside.current) leave(); }}>
+      {open && <Leave value={leave}><div className="dlg"><div className="between"><h2 id={id}>{title}</h2><button type="button" className="icon" aria-label="Close" onClick={leave}><Icon n="close" /></button></div>{children}</div>
+        {ask && <Confirm open title="Discard what you typed?" body="It has not been saved." action="Discard" keep="Keep editing" onClose={() => setAsk(false)} onYes={() => { typed.current = false; onClose(); }} />}</Leave>}
     </dialog>
   );
 }
-export function Confirm({ open, title, body, action, tone = "danger", onYes, onClose }: { open: boolean; title: string; body: string; action: string; tone?: "danger" | "pri"; onYes: () => void; onClose: () => void }) {
-  return <Dialog open={open} onClose={onClose} title={title}><p>{body}</p><div className="row" style={{ justifyContent: "flex-end" }}><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className={`btn ${tone}`} onClick={() => { onClose(); onYes(); }}>{action}</button></div></Dialog>;
+export function Confirm({ open, title, body, action, keep = "Cancel", tone = "danger", onYes, onClose }: { open: boolean; title: string; body: string; action: string; keep?: string; tone?: "danger" | "pri"; onYes: () => void; onClose: () => void }) {
+  return <Dialog open={open} onClose={onClose} title={title}><p>{body}</p><div className="row" style={{ justifyContent: "flex-end" }}><button type="button" className="btn" onClick={onClose}>{keep}</button><button type="button" className={`btn ${tone}`} onClick={() => { onClose(); onYes(); }}>{action}</button></div></Dialog>;
 }
 export function Tabs({ tabs }: { tabs: { id: string; label: string; body: ReactNode }[] }) {
   const [on, set] = useState(tabs[0].id), base = useId();

@@ -5,6 +5,9 @@
 set -e
 FILE=${1:?Give the backup file}; [ -f .env.local ] && . ./.env.local
 case "$DATABASE_URL" in *@localhost[:/]*|*@127.0.0.1[:/]*) ;; *) echo "Refusing: DATABASE_URL must be a local database for this check."; exit 1;; esac
+# A backup holds the rights of a database login, never the login itself, so the login must exist first.
+if pg_restore --schema-only --file=- "$FILE" | grep -q hub_app && [ "$(psql "$DATABASE_URL" -Atqc "select count(*) from pg_roles where rolname = 'hub_app'")" = 0 ]; then
+  echo "This backup needs the login hub_app. Run once as the local superuser: create role hub_app nologin; then try again."; exit 1; fi
 DB="hub_restore_$$"; BASE=${DATABASE_URL%/*}; START=$(date +%s)
 psql "$DATABASE_URL" -qc "create database $DB"; trap 'psql "$DATABASE_URL" -qc "drop database $DB"' EXIT
 psql "$BASE/$DB" -qc "drop schema public"

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import "@fontsource-variable/hanken-grotesk/wght.css";
 import "@fontsource-variable/oswald/wght.css";
 import "./globals.css";
+import "../styles/costs.css";
 import { ServiceWorker } from "@/components/service-worker";
 
 export const metadata: Metadata = {

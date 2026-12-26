@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CATEGORIES, day, isDated, LAYERS, projectLabel, REGIONS, STAGES, STATUSES, type ProjectRow, type Stage } from "@/lib/domain";
 import { delayText, ProjectCard } from "./project-card";
 import { Empty, Icon, Progress, ProjectBadge } from "./ui";
+import { distinct, Pick, useUrlFilters } from "./ui/filters";
 
 type View = "rail" | "grid" | "table";
 export type Filters = { q: string; state: string; pm: string; cat: string; region: string };
@@ -19,21 +20,19 @@ export function matches(p: ProjectRow, f: Filters) {
     && (!q || `${p.code} ${p.name} ${p.clientName} ${p.location}`.toLowerCase().includes(q));
 }
 
-export function ProjectsExplorer({ projects, today, start = "grid", pinned = false, initial }: { projects: ProjectRow[]; today: string; start?: View; pinned?: boolean; initial?: Partial<Filters> }) {
-  const [f, setF] = useState<Filters>({ ...NONE, ...initial }), [view, setView] = useState<View>(start);
+export function ProjectsExplorer({ projects, today, start = "grid", pinned = false }: { projects: ProjectRow[]; today: string; start?: View; pinned?: boolean }) {
+  const [f, setF] = useUrlFilters<Filters & { view: string }>({ ...NONE, view: start });
   const shown = useMemo(() => projects.filter((p) => matches(p, f)), [projects, f]);
-  const managers = useMemo(() => [...new Map(projects.filter((p) => p.managerId).map((p) => [p.managerId!, p.managerName!]))], [projects]);
-  const { box, rail, bar, on } = usePin(pinned && view === "rail" && shown.length > 0, shown.length);
-  const pick = (k: keyof Filters, label: string, options: [string, string][]) => (
-    <select className={`pick${f[k] ? " on" : ""}`} aria-label={label} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })}><option value="">{label}</option>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-  );
+  const clear = () => setF({ ...NONE, view: f.view });
   const views: [View, string, "rail" | "grid" | "list"][] = pinned ? [["rail", "Scroll", "rail"], ["grid", "Grid", "grid"], ["table", "Table", "list"]] : [["grid", "Cards", "grid"], ["table", "Table", "list"]];
+  const view = views.some(([v]) => v === f.view) ? f.view : start;
+  const { box, rail, bar, on } = usePin(pinned && view === "rail" && shown.length > 0, shown.length);
   return (
     <section className={`pin${on ? " on" : ""}`} ref={box} aria-label="Project progress">
       <div className="hold">
         <div className="between wrap">
           <h2>{pinned ? "Project progress" : `${shown.length} project${shown.length === 1 ? "" : "s"}`}</h2>
-          <div className="seg" role="group" aria-label="View">{views.map(([v, l, i]) => <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}><Icon n={i} s={16} />{l}</button>)}</div>
+          <div className="seg" role="group" aria-label="View">{views.map(([v, l, i]) => <button key={v} type="button" aria-pressed={view === v} onClick={() => setF({ ...f, view: v })}><Icon n={i} s={16} />{l}</button>)}</div>
         </div>
         <div className="row wrap filters">
           <input className="pick" style={{ background: "var(--card)", paddingRight: ".85rem", width: "12rem", cursor: "text" }} type="search" placeholder="Filter by name or code" aria-label="Filter by name or code" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} />
@@ -43,11 +42,11 @@ export function ProjectsExplorer({ projects, today, start = "grid", pinned = fal
             <optgroup label="Stage group">{LAYERS.map((l) => <option key={l.key} value={`layer:${l.key}`}>{l.label}</option>)}</optgroup>
             <optgroup label="Stage">{Object.entries(STAGES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</optgroup>
           </select>
-          {pick("pm", "Any manager", managers)}{pick("cat", "Any category", Object.entries(CATEGORIES))}{pick("region", "Any location", Object.entries(REGIONS))}
-          {Object.values(f).some(Boolean) && <button type="button" className="btn ghost sm" onClick={() => setF(NONE)}>Clear filters</button>}
+          <Pick label="Any manager" value={f.pm} options={distinct(projects, (p) => [p.managerId, p.managerName])} onChange={(pm) => setF({ ...f, pm })} /><Pick label="Any category" value={f.cat} options={Object.entries(CATEGORIES)} onChange={(cat) => setF({ ...f, cat })} /><Pick label="Any location" value={f.region} options={Object.entries(REGIONS)} onChange={(region) => setF({ ...f, region })} />
+          {(f.q || f.state || f.pm || f.cat || f.region) && <button type="button" className="btn ghost sm" onClick={clear}>Clear filters</button>}
           <span className="cap" role="status">{shown.length} of {projects.length}</span>
         </div>
-        {shown.length === 0 ? <div className="card"><Empty icon="search" title="No project matches these filters"><button type="button" className="btn" onClick={() => setF(NONE)}>Clear filters</button></Empty></div>
+        {shown.length === 0 ? <div className="card"><Empty icon="search" title="No project matches these filters"><button type="button" className="btn" onClick={clear}>Clear filters</button></Empty></div>
           : view === "table" ? <div className="card" style={{ paddingBlock: ".5rem" }}><ProjectTable projects={shown} today={today} /></div>
           : view === "grid" ? <div className="grid3">{shown.map((p) => <ProjectCard key={p.id} p={p} today={today} />)}</div>
           : <><div className="railbox"><div className="rail" ref={rail}>{shown.map((p) => <ProjectCard key={p.id} p={p} today={today} />)}</div></div>{on && <div className="pinbar" ref={bar} aria-hidden="true"><i /></div>}</>}
