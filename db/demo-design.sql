@@ -4,8 +4,8 @@ do $demo$
 declare
   t0 date := app.today(); r record; p record; d uuid; who uuid; hana uuid; s record;
   -- [project, designer, stages finished, is the next one under way, start, due]
-  plan constant jsonb := '[["DEMO-001","mei",6,true,-94,9],["DEMO-002","farah",7,true,-72,2],["DEMO-003","mei",4,true,-30,12],["DEMO-004","danial",5,true,-40,6],["DEMO-005","farah",8,false,-86,-60],
-    ["DEMO-006","mei",1,true,-11,28],["DEMO-007","danial",6,true,-18,4],["DEMO-008","farah",0,false,10,44],["DEMO-009","danial",8,false,-138,-110]]';
+  plan constant jsonb := '[["DEMO-001","mei",4,true,-94,9],["DEMO-002","farah",5,true,-72,2],["DEMO-003","mei",2,true,-30,12],["DEMO-004","danial",3,true,-40,6],["DEMO-005","farah",6,false,-86,-60],
+    ["DEMO-006","mei",1,true,-11,28],["DEMO-007","danial",4,true,-18,4],["DEMO-008","farah",0,false,10,44],["DEMO-009","danial",6,false,-138,-110]]';
 begin
   if exists (select from public.design_projects x join public.projects q on q.id = x.project_id where q.is_demo) or not exists (select from public.projects where is_demo) then return; end if;
   select id into hana from employees where email = 'demo.hana@demo.invalid'; perform set_config('app.employee_id', hana::text, true);

@@ -14,7 +14,7 @@ Status words mean one thing here. **Built**: working and tested. **Partial**: pa
 | M01 Dashboard | **Built** (wave 1) | One row per project: sales, design, procurement, site and overall %, client payment, next milestone, health with its reason. Six filters, search, attention counts, next milestones, alerts | "Over budget" and "pending approvals" alerts, which need waves 2 and 4 |
 | M02 Projects | **Partial** | Registration, automatic ID, client, contract, team, programme, field-by-field history (who, old, new, when) | Client contacts as a list, client address, documents, page tabs |
 | M03 Sales | **Not built** | Sales person per project; client changes with price and approval proof | Pipeline, client quotation, client BOQ, requests |
-| M04 Design | **Partial** (wave 1) | Team cards with load, eight stages with dates, by-stage, workload and timeline views, design items | Drawing register, upload, revisions, client feedback |
+| M04 Design | **Partial** (wave 1) | Team cards with load, design stages with dates, by-stage, workload and timeline views, design items | Drawing register, upload, revisions, client feedback |
 | M05 Procurement | **Partial** | Suppliers, purchase orders, partial and rejected deliveries, late deliveries, budget check | Material request, quotation comparison, finance and boss approval, returns |
 | M06 Site | **Partial** | Site issues, hold reasons, WhatsApp message to subcontractors | Contractor schedule, readiness checklist, defects with photos, VO request |
 | M07 Costs | **Partial** | Budget by trade, committed, expected cost, expected margin, reasons for going over | Actual cost, contingency, cost curve |
@@ -28,7 +28,7 @@ Status words mean one thing here. **Built**: working and tested. **Partial**: pa
 | 1 | Overall % is an average of departments in the mock-up, but progress is already weighted by milestone | Keep **one** definition: the weighted programme. An average would call a project 67% when design and procurement are finished and nothing is built |
 | 2 | Mock-up figures do not add up. Example: Eco Forest, budget RM420k, actual RM230k, shown as variance RM50k and remaining RM190k | Mock-up numbers are not used as rules. Costs follow section 4 |
 | 3 | "LEGO-inspired" figures. The minifigure shape is a registered trade mark | Original square-headed block characters, with no logo on any of them |
-| 4 | Working Drawing and Detail Drawing come **before** Design Development. Usual practice is the reverse | Your order is kept. It is stored as data, so it can be swapped without new code. **Please confirm** |
+| 4 | The specification lists eight design stages, the company works in five | **Settled**: Site measurement, Concept board, Working drawing, 3D modelling and rendering, Detail drawing. Design sign-off stays as the closing step, because buying should not start before the client approves |
 | 5 | Every purchase goes to the boss. That includes RM50 of hinges | Built as specified, with one setting: a small-purchase limit, default RM0, so nothing skips approval until a director sets it |
 | 6 | Earlier decision: everybody may edit projects. The new specification: roles own their part | Visibility stays open. Approvals, contract, prices and payments become role-restricted |
 | 7 | M07 and M08 both list supplier bills and payments | Costs **reads** them. Finance **owns** them |
@@ -104,12 +104,12 @@ flowchart LR
 erDiagram
   projects ||--o{ project_milestones : "programme and payment stages"
   projects ||--o| design_projects : has
-  design_projects ||--o{ design_project_stages : "8 stages"
+  design_projects ||--o{ design_project_stages : "5 stages and sign-off"
   projects ||--o{ project_budget_lines : budget
   project_budget_lines ||--o{ purchase_request_lines : "charged to"
   purchase_requests ||--|{ purchase_request_lines : contains
   purchase_requests ||--o{ supplier_quotes : "2 to 3 vendors"
-  purchase_requests ||--o{ approvals : "finance, then boss"
+  purchase_requests ||--o{ approvals : "finance, then boss or stand-in"
   purchase_requests ||--o| purchase_orders : becomes
   purchase_orders ||--|{ purchase_order_lines : contains
   purchase_order_lines ||--o{ deliveries : received
@@ -123,8 +123,8 @@ erDiagram
 
 | Wave | Migration adds | Way back |
 |---|---|---|
-| 1, done | `company_profile`, profile picture, department of a milestone, eight design stages, `project_signals()` | Everything is an addition. The previous version of the app still runs on the new database |
-| 2 | `purchase_requests`, `purchase_request_lines`, `supplier_quotes`, `approvals`, `supplier_returns` | New tables. Orders made before the change keep working without a request |
+| 1, done | `company_profile`, profile picture, department of a milestone, design stages, `project_signals()` | Everything is an addition. The previous version of the app still runs on the new database |
+| 2 | `purchase_requests`, `purchase_request_lines`, `supplier_quotes`, `approvals`, `approval_cover`, `supplier_returns` | New tables. Orders made before the change keep working without a request |
 | 3 | `files`, `site_contractors`, `contractor_dates`, `site_readiness`, `defects` | Existing site issues stay where they are; defects link to them |
 | 4 | `client_quotes`, `client_quote_lines`, `supplier_bills`, `supplier_payments`, `client_invoices` | New tables |
 | 5 | Editable `role_permissions`, login reset tokens | Current role set is the default |
@@ -169,8 +169,8 @@ Each wave ends with something usable, passes every test, and goes live only afte
 
 | Wave | Delivers | You decide before it starts |
 |---|---|---|
-| **1. Command centre** (built, awaiting release) | One-row dashboard, design team and stages, company profile, profiles, new theme | Design stage order (conflict 4) |
-| **2. Purchase approval** | Material request, 2–3 quotations side by side, recommendation, finance review, boss approval, PO, returns | Who is Finance, who is Boss, who stands in when Boss is away |
+| **1. Command centre** (built, awaiting release) | One-row dashboard, design team and stages, company profile, profiles, new theme | Settled |
+| **2. Purchase approval** | Material request, 2–3 quotations side by side, recommendation, finance review, boss approval, PO, returns | Stand-in for the Boss is settled: the Project Coordinator. Still open: who is Finance |
 | **3. Site and files** | Private storage, contractor schedule on the master timeline, readiness checklist, defects with photos, VO request, drawing register | Storage budget; defect liability period |
 | **4. Sales and money** | Pipeline, client quotation and BOQ to budget, supplier bills, actual cost, client invoices, cost curve | Accountant's view on SST, retention and progress claims |
 | **5. Access and reports** | Configurable roles, own photo, password reset by email, PDF and Excel reports | Own domain and email service |
@@ -182,7 +182,7 @@ Each wave ends with something usable, passes every test, and goes live only afte
 
 ## 7. Security and permission matrix
 
-**Target** for the eight roles. V = view, E = create and edit, A = approve, – = no access. Applied step by step in waves 2 to 5.
+**Target** for the eight roles in the specification. V = view, E = create and edit, A = approve, – = no access. Applied step by step in waves 2 to 5.
 
 | | System Admin | Director | Project Manager | Sales | Designer | Procurement | Site Supervisor | Finance |
 |---|---|---|---|---|---|---|---|---|
@@ -203,12 +203,13 @@ Each wave ends with something usable, passes every test, and goes live only afte
 
 Rules the database enforces, whatever the role:
 1. Nobody approves a request they raised, recommended or reviewed. This holds even for someone with two roles.
-2. Changing a price, quantity or supplier after approval cancels the approval.
-3. A PO is issued only at the approved supplier and amount.
-4. System Admin manages accounts, not money. An administrator who can also approve purchases is one person too powerful.
-5. Money records are voided with a reason, never deleted.
-6. History is written by the database and cannot be edited by any role.
-7. Demo and live records can never be linked.
+2. **When the Boss is away, the Project Coordinator approves.** The Boss sets the dates of absence, and the cover starts and ends with them. Each approval is recorded as "approved by the coordinator for the Boss", and the Boss sees the list on return. Outside those dates the coordinator cannot approve. Rule 1 still applies: a request the coordinator raised waits for the Boss.
+3. Changing a price, quantity or supplier after approval cancels the approval.
+4. A PO is issued only at the approved supplier and amount.
+5. System Admin manages accounts, not money. An administrator who can also approve purchases is one person too powerful.
+6. Money records are voided with a reason, never deleted.
+7. History is written by the database and cannot be edited by any role.
+8. Demo and live records can never be linked.
 
 ---
 
@@ -231,6 +232,7 @@ Rules the database enforces, whatever the role:
 | Design set up, first stage completed | 5% design on both the dashboard and the project | 1, passes |
 | Material request raised and quoted | Finance is told; no money is committed | 2 |
 | Finance reviews, Boss approves | The person who raised it is refused if they try to approve | 2 |
+| Boss is away, Project Coordinator approves | Accepted within the dates of absence, refused outside them | 2 |
 | PO issued | Committed goes up by exactly the approved amount | 2 |
 | Site Supervisor receives part of the goods | Procurement % moves; the balance shows late after its date | 2 |
 | Defective goods returned and replaced | Accepted quantity is right; cost does not change | 2 |

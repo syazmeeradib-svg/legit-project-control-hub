@@ -1,4 +1,4 @@
--- Command centre: department progress per project, the eight design stages on the existing design tables,
+-- Command centre: department progress per project, the design stages on the existing design tables,
 -- the company's own name and project code, and each person's profile picture.
 
 -- Company profile. One row per database, so no company name lives in the code.
@@ -51,13 +51,11 @@ alter table design_stage_types add column is_active boolean not null default tru
 update design_stage_types set is_active = false, sort = sort + 100 where code <> 'site_measurement';
 update design_stage_types set output = 'As-built plan, site photos' where code = 'site_measurement';
 insert into design_stage_types (code, name, short_name, sort, weight, output) values
-  ('concept', 'Design direction and concept presentation', 'Concept', 2, 15, 'Mood board, space planning, material direction'),
-  ('scheme', 'Design scheme presentation', 'Scheme', 3, 10, 'Layout, materials and finishes scheme'),
-  ('visual_3d', '3D visualisation', '3D', 4, 15, '3D model and renders'),
-  ('working_drawing', 'Working drawing', 'Working drawing', 5, 20, 'Floor, ceiling, electrical, furniture and flooring layouts'),
-  ('detail_drawing', 'Detail drawing', 'Detail drawing', 6, 15, 'Elevations, joinery details, material schedule'),
-  ('development', 'Design development', 'Development', 7, 15, 'Coordinated set with client and site comments closed'),
-  ('sign_off', 'Design sign-off', 'Sign-off', 8, 5, 'Client approval of the issued set');
+  ('concept', 'Concept board', 'Concept board', 2, 20, 'Mood board, space planning, material direction'),
+  ('working_drawing', 'Working drawing', 'Working drawing', 3, 25, 'Floor, ceiling, electrical, furniture and flooring layouts'),
+  ('visual_3d', '3D modelling and rendering', '3D and render', 4, 25, '3D model and renders for the client'),
+  ('detail_drawing', 'Detail drawing', 'Detail drawing', 5, 20, 'Elevations, joinery details, material schedule'),
+  ('sign_off', 'Design sign-off', 'Sign-off', 6, 5, 'Client approval of the issued set');
 
 -- Project managers assign designers, as they already assign work.
 insert into role_permissions (role_code, permission_code) values ('project_manager', 'design.manage') on conflict do nothing;

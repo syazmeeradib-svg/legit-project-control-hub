@@ -9,7 +9,7 @@ This file is public. Details of the live database and security notes are in `doc
 
 ## Wave 1: command centre
 - Dashboard with one row per project: sales, design, procurement, site, overall, client payment, next milestone and health with its reason.
-- Design Management: designer load, eight stages with dates, views by stage, workload and timeline, and a page per project.
+- Design Management: designer load, five stages and a sign-off with dates, views by stage, workload and timeline, and a page per project.
 - Settings: my profile with a picture, team editing, account history, company profile. Company name, system name and project ID prefix are data.
 - New theme. The side-scrolling project view moved from the dashboard to Projects.
 
