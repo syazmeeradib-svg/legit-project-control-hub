@@ -13,7 +13,8 @@ export async function costAccess(user?: SessionUser | null) {
 const costColumns = (sql: Tx) => sql`
   c.project_code as code, c.name, c.status, c.stage, c.contract_value::float8 as contract, c.client_sst::float8 as sst, c.quotation_ref as "quotationRef", c.quotation_date as "quotationDate",
   c.budget_locked_at is not null as locked, c.changes::float8 as changes, c.revenue::float8 as revenue, c.lines, c.original::float8 as original, c.budget::float8 as budget, c.committed::float8 as committed, c.forecast::float8 as forecast,
-  c.over_lines as "overLines", c.provisional_open as "provisionalOpen", c.margin::float8 as margin, c.margin_pct::float8 as "marginPct"`;
+  c.over_lines as "overLines", c.provisional_open as "provisionalOpen", c.margin::float8 as margin, c.margin_pct::float8 as "marginPct",
+  c.actual::float8 as actual, c.invoiced::float8 as invoiced, c.received::float8 as received, c.paid_out::float8 as "paidOut", c.owed_out::float8 as "owedOut", c.sst_set as "sstSet"`;
 
 export const getCosts = () => scoped(async (sql, demo) => [...(await sql<ProjectCost[]>`
   select ${costColumns(sql)} from project_costs c where c.is_demo = ${demo} and c.status <> 'cancelled' order by (c.status = 'active') desc, c.margin_pct nulls last, c.project_code`)]);
@@ -62,7 +63,7 @@ export const getPurchase = (id: string) => scoped(async (sql, demo) => {
   if (!order) return null;
   const [{ today }] = await sql`select app.today() as today`;
   const lines = await sql<PoLine[]>`select l.id, l.budget_line_id as "budgetLineId", b.description as "budgetLine", l.description, l.qty::float8 as qty, l.unit, l.unit_price::float8 as "unitPrice", l.tax::float8 as tax, l.total::float8 as total,
-      l.is_adjustment as adjustment, l.reason, c.accepted::float8 as accepted, c.committed::float8 as committed
+      l.is_adjustment as adjustment, l.reason, c.accepted::float8 as accepted, c.committed::float8 as committed, c.actual::float8 as billed
     from purchase_order_lines l join project_budget_lines b on b.id = l.budget_line_id join purchase_line_costs c on c.id = l.id where l.po_id = ${id} order by l.is_adjustment, l.sort, l.created_at`;
   const deliveries = await sql<DeliveryRow[]>`select d.id, d.line_id as "lineId", i.description as item, i.unit, d.received_on as on, d.do_no as "doNo", d.accepted::float8 as accepted, d.rejected::float8 as rejected, d.remark, e.full_name as by, d.received_by as "byId", v.full_name as "voidedBy", d.void_reason as "voidReason"
     from deliveries d join app.purchase_items(${demo}) i on i.id = d.line_id join employees e on e.id = d.received_by left join employees v on v.id = d.voided_by where d.po_id = ${id} order by d.received_on desc, d.created_at desc`;
@@ -78,9 +79,9 @@ export const getSuppliers = () => scoped(async (sql, demo) => [...(await sql<Sup
 /** CSV rows. The views return nothing to people who may not see cost. */
 export const getCostExport = (what: string) => scoped(async (sql, demo): Promise<Record<string, unknown>[] | null> => {
   switch (what) {
-    case "margin": return [...(await sql`select project_code, name, status, contract_value, changes as approved_changes, client_sst, revenue, original as agreed_budget, budget, committed, forecast, margin as margin_before_staff_and_overheads, margin_pct, over_lines as lines_over_budget, budget_locked_at is not null as budget_locked from project_costs where is_demo = ${demo} order by project_code`)];
-    case "budget": return [...(await sql`select p.project_code, b.trade, b.description, b.qty, b.unit, b.unit_cost, b.amount, b.original_amount as agreed_amount, x.budget, x.committed, x.forecast, b.provisional, b.buying_done, b.change_reason from project_budget_lines b join budget_line_costs x on x.id = b.id join projects p on p.id = b.project_id where p.is_demo = ${demo} order by p.project_code, b.trade`)];
-    case "purchases": return [...(await sql`select p.project_code, o.po_no, o.kind, o.status, s.name as supplier, o.expected_on, l.description, l.qty, l.unit, l.unit_price, l.tax, l.total, l.is_adjustment, l.reason, c.accepted, c.committed, b.trade as budget_trade, b.description as budget_line from purchase_order_lines l join purchase_orders o on o.id = l.po_id join purchase_line_costs c on c.id = l.id join suppliers s on s.id = o.supplier_id join projects p on p.id = o.project_id join project_budget_lines b on b.id = l.budget_line_id where p.is_demo = ${demo} order by p.project_code, o.po_no, l.sort`)];
+    case "margin": return [...(await sql`select project_code, name, status, contract_value, changes as approved_changes, client_sst, revenue, original as agreed_budget, budget, committed, actual, forecast, invoiced, received, paid_out, owed_out as still_to_pay, margin as margin_before_staff_and_overheads, margin_pct, over_lines as lines_over_budget, budget_locked_at is not null as budget_locked from project_costs where is_demo = ${demo} order by project_code`)];
+    case "budget": return [...(await sql`select p.project_code, b.trade, b.description, b.qty, b.unit, b.unit_cost, b.amount, b.original_amount as agreed_amount, x.budget, x.committed, x.actual, x.forecast, b.provisional, b.buying_done, b.change_reason from project_budget_lines b join budget_line_costs x on x.id = b.id join projects p on p.id = b.project_id where p.is_demo = ${demo} order by p.project_code, b.trade`)];
+    case "purchases": return [...(await sql`select p.project_code, o.po_no, o.kind, o.status, s.name as supplier, o.expected_on, l.description, l.qty, l.unit, l.unit_price, l.tax, l.total, l.is_adjustment, l.reason, c.accepted, c.committed, c.actual, b.trade as budget_trade, b.description as budget_line from purchase_order_lines l join purchase_orders o on o.id = l.po_id join purchase_line_costs c on c.id = l.id join suppliers s on s.id = o.supplier_id join projects p on p.id = o.project_id join project_budget_lines b on b.id = l.budget_line_id where p.is_demo = ${demo} order by p.project_code, o.po_no, l.sort`)];
     default: return null;
   }
 });

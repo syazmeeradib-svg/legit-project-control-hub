@@ -120,10 +120,10 @@ export async function saveCostBasis(code: string, _: FormState, f: FormData): Pr
   if (Object.keys(fields).length) return { fields };
   return run(f, "buy", async (sql, me, demo) => {
     const p = await project(sql, code, demo);
-    const [was] = await sql`select concat_ws('|', coalesce(quotation_ref, ''), coalesce(quotation_date::text, ''), coalesce(client_sst::text, '')) as basis, r.revenue + coalesce(client_sst, 0) as gross from projects join (select id as pid, revenue from project_costs) r on r.pid = projects.id where id = ${p.id} for update of projects`;
+    const [was] = await sql`select concat_ws('|', coalesce(quotation_ref, ''), coalesce(quotation_date::text, ''), case when b.project_id is null then coalesce(client_sst::text, '') else '' end) as basis, b.project_id is not null as terms, r.revenue + coalesce(client_sst, 0) as gross from projects join (select id as pid, revenue from project_costs) r on r.pid = projects.id left join project_billing b on b.project_id = projects.id where id = ${p.id} for update of projects`;
     if (was.basis !== text(f, "was")) return edit.stale(sql, p.id, me);
     if (sst && was.gross !== null && Number(sst) >= Number(was.gross)) return { fields: { sst: "This is more than the contract value." } };
-    await sql`update projects set quotation_ref = ${orNull(text(f, "quotationRef", 80))}, quotation_date = ${orNull(on)}, client_sst = ${sst} where id = ${p.id}`;
+    await sql`update projects set quotation_ref = ${orNull(text(f, "quotationRef", 80))}, quotation_date = ${orNull(on)}, client_sst = ${was.terms ? sql`client_sst` : sst} where id = ${p.id}`;
     await log(sql, p.id, me, "budget.basis", "updated the quotation details");
     return { ok: "Saved." };
   });

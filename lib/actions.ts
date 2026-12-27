@@ -94,7 +94,7 @@ export async function createProject(_: FormState, f: FormData): Promise<FormStat
         returning id, project_code`;
       if (v.manager) await sql`insert into project_members (project_id, employee_id, responsibility, added_by) values (${p.id}, ${v.manager}, 'Project manager', ${user.id})`;
       if (f.get("programme")) await addProgramme(sql, p.id, v.target, user.id);
-      if (f.get("paymentPlan") && value && Number(value) > 0) await addPaymentPlan(sql, p.id, value, user.id);
+      if (f.get("paymentPlan") && value && Number(value) > 0) await addPaymentPlan(sql, p.id, value);
       await log(sql, p.id, user.id, "project.created", `created the project ${v.name}`);
       return p.project_code as string;
     });

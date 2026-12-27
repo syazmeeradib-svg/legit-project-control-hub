@@ -1,6 +1,6 @@
 # LEGIT INTERIOR Project Control Hub
 
-Internal web app (installable PWA) for project status, programme, work items, client payment stages, project budgets, purchase approval, orders and deliveries.
+Internal web app (installable PWA) for project status, programme, work items, client invoices and payments, project budgets, purchase approval, orders, deliveries and supplier bills.
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Roadmap](docs/ROADMAP.md)

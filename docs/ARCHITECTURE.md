@@ -105,5 +105,19 @@ Quotation: draft -> with the Boss -> approved -> with the client -> accepted | d
 - **Price and cost are in separate tables.** Sales sets the price and does not see the cost. Purchasing fills in the cost, until the client answers.
 - **An accepted quotation** sets the contract value, the SST and the reference. The budget is made from the costs, one line per trade or per item. A line without a cost is marked provisional. After that the contract value changes only through client changes.
 - **A wrongly recorded acceptance** can be undone by the Boss, until a payment, a purchase or a lock follows it.
-- **SST is an amount someone types.** The app does not work it out, because the rule has to come from the accountant.
+- **SST is a switch and a rate someone types.** The app never decides whether it applies, because that comes from the accountant.
 - **Who sees quotations**: Sales, administrators, the Boss and people who may see costs. The database hides them from everyone else, also in exports.
+
+## Money, added by 0016
+```
+Payment stage -> invoice (all, a share, an amount, or work done so far) -> receipts
+Order -> supplier bill -> accepted, or waits for the Boss when it is above the order or above what arrived -> payments
+```
+- **SST, retention and the payment plan are settings**, for the company and then for each project. A project keeps its own copy from its first invoice or accepted quotation, so a later change in Settings does not touch old contracts.
+- **Amounts include SST.** The contract value and the stages are what the client pays. The invoice works out the SST part from the rate, on the amount after retention. The accountant has to confirm that basis before real use.
+- **A smaller claim splits its stage.** The rest stays as its own stage, and retention becomes up to two stages: at handover, and after the defect period. The stages always add up to the contract.
+- **Work done** is the total up to today. The claim is that share of the contract less what was claimed before.
+- **An invoice never changes.** A wrong one is voided with a reason and keeps its number. Only its accounting or e-Invoice number can be added later. The app does not send anything to LHDN.
+- **A bill is charged line by line to its order**, so actual cost lands on the right budget line. The same number from the same supplier is refused. The person who recorded a bill cannot approve it.
+- **Recording a payment does not move money.** It records what was already paid, and can be voided with a reason.
+- **Who**: Finance, management and the Accounts department issue invoices and record bills. Supplier bills are visible only to people who may see costs; client invoices to everyone who may see the project.

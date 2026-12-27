@@ -37,7 +37,7 @@ export function pipeNext(r: PipeRow, today: string): [text: string, tone: Tone] 
 }
 
 export type QuoteHead = {
-  id: string; revision: number; no: string; status: QuoteStatus; until: string | null; discount: number; sst: number; terms: string | null; exclusions: string | null; note: string | null; subtotal: number; total: number; lines: number;
+  id: string; revision: number; no: string; status: QuoteStatus; until: string | null; discount: number; sst: number; sstRate: number | null; terms: string | null; exclusions: string | null; note: string | null; subtotal: number; total: number; lines: number;
   preparedBy: string; preparedById: string; submittedById: string | null; approvedBy: string | null; approvedFor: string | null; approvedAt: string | null; submittedAt: string | null; sentOn: string | null; answeredOn: string | null; answeredBy: string | null; evidence: string | null; declineReason: string | null;
   lastNote: string | null; lastNoteBy: string | null; waits: boolean; version: string; createdOn: string;
 };

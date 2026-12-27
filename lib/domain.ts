@@ -60,7 +60,7 @@ export type WorkRow = {
   waitingFor: Cause | null; outside: string | null; changeState: ChangeState | null; changeAmount: number | null; approvedBy: string | null; approvedOn: string | null; evidence: string | null; version: string;
   projectStatus: Status; reversedOn: string | null; reverseReason: string | null;
 };
-export type PaymentRow = { id: string; title: string; projectCode: string; projectName: string; due: string | null; amount: number; received: number };
+export type PaymentRow = { id: string; title: string; projectCode: string; projectName: string; due: string | null; amount: number; received: number; invoice: string | null; invoiceId: string | null };
 export type AlertRow = { key: string; tone: Tone; kind: string; text: string; href: string };
 export type ActivityRow = { id: string; actor: string; summary: string; action: string; at: string; projectCode: string | null };
 export type NoticeRow = { id: string; kind: string; title: string; at: string; read: boolean; projectCode: string | null; ref?: string | null };
@@ -174,13 +174,13 @@ export const poState = (o: Pick<PurchaseRow, "status" | "kind" | "expected" | "i
 };
 export type ProjectCost = {
   code: string; name: string; status: Status; stage: Stage; contract: number | null; sst: number | null; quotationRef: string | null; quotationDate: string | null; locked: boolean;
-  changes: number; revenue: number | null; lines: number; original: number | null; budget: number | null; committed: number; forecast: number | null; overLines: number; provisionalOpen: number; margin: number | null; marginPct: number | null;
+  changes: number; revenue: number | null; lines: number; original: number | null; budget: number | null; committed: number; forecast: number | null; overLines: number; provisionalOpen: number; margin: number | null; marginPct: number | null; actual: number; invoiced: number; received: number; paidOut: number; owedOut: number; sstSet: boolean;
 };
 export type BudgetLine = {
   id: string; trade: string; description: string; qty: number; unit: string; unitCost: number; amount: number; provisional: boolean; done: boolean; changeId: string | null; change: string | null; changeApproved: boolean;
   original: number | null; reason: string | null; budget: number; committed: number; forecast: number; version: string;
 };
-export type PoLine = { id: string; budgetLineId: string; budgetLine: string; description: string; qty: number; unit: string; unitPrice: number; tax: number; total: number; adjustment: boolean; reason: string | null; accepted: number; committed: number };
+export type PoLine = { id: string; budgetLineId: string; budgetLine: string; description: string; qty: number; unit: string; unitPrice: number; tax: number; total: number; adjustment: boolean; reason: string | null; accepted: number; committed: number; billed: number };
 export type DeliveryRow = { id: string; lineId: string; item: string; unit: string; on: string; doNo: string | null; accepted: number; rejected: number; remark: string | null; by: string; byId: string; voidedBy: string | null; voidReason: string | null };
 export type Supplier = { id: string; name: string; kind: keyof typeof SUPPLIER_KINDS; contact: string | null; phone: string | null; email: string | null; terms: string | null; active: boolean; orders: number; version: string };
 /** Quantities without trailing zeros: 12, 12.5 */

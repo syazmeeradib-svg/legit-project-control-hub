@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 import { lockProgramme, removeMilestone, setMilestoneDone, setMilestoneDue, type FormState } from "@/lib/actions";
 import { CATEGORIES, CAUSES, CHANGE_STATES, day, daysBetween, health, HEALTH, isDated, pastTarget, PHASES, PRIORITIES, rm, when, WORK_CATEGORIES, contractorState, type ActivityRow, type Contractor, type ProjectCost, type ProjectRow, type PurchaseRow, type Tone, type WorkRow } from "@/lib/domain";
+import type { ProjectBilling } from "@/lib/finance";
 import type { AuditRow, Milestone, Move, Receipt } from "@/lib/queries";
 import { OrderTable } from "./costs-orders";
 import { CostCard } from "./costs-summary";
@@ -17,12 +18,12 @@ import { AddFiles, Photos } from "./ui/files";
 import { ReverseForm, waLink, WorkForm } from "./work-form";
 import { StatusPick, useWorkStatus } from "./work-status";
 
-type Props = { data: { project: ProjectRow & { scope: string | null; sqft: number | null; clientPhone: string | null; clientBudget: number | null; quoted: boolean }; today: string; milestones: Milestone[]; receipts: Receipt[]; moves: Move[]; work: WorkRow[]; members: { id: string; name: string; responsibility: string }[]; activity: ActivityRow[]; audit: AuditRow[] }; people: { id: string; name: string }[]; canEdit: boolean; orders: PurchaseRow[]; cost?: ProjectCost | null; contractors: Contractor[]; files: TaskFile[]; me: string; sales: boolean };
+type Props = { data: { project: ProjectRow & { scope: string | null; sqft: number | null; clientPhone: string | null; clientBudget: number | null; quoted: boolean }; today: string; milestones: Milestone[]; receipts: Receipt[]; moves: Move[]; work: WorkRow[]; members: { id: string; name: string; responsibility: string }[]; activity: ActivityRow[]; audit: AuditRow[] }; people: { id: string; name: string }[]; canEdit: boolean; orders: PurchaseRow[]; cost?: ProjectCost | null; contractors: Contractor[]; files: TaskFile[]; me: string; sales: boolean; billing: ProjectBilling | null };
 type TaskFile = { taskId: string; id: string; name: string; byId: string; mime: string };
 
 const SECTIONS: [string, string][] = [["#programme", "Programme"], ["#work", "Work"], ["#payments", "Payments"], ["#activity", "History"]];
 
-export function ProjectDetail({ data, people, canEdit, orders, cost, contractors, files, me, sales }: Props) {
+export function ProjectDetail({ data, people, canEdit, orders, cost, contractors, files, me, sales, billing }: Props) {
   const h = health(data.project), { project: p, today, milestones, receipts, moves, work, members, activity, audit } = data;
   const programme = milestones.filter((m) => m.kind === "programme"), payments = milestones.filter((m) => m.kind === "payment");
   const report = useReport(), status = useWorkStatus(), [saving, start] = useTransition(), busy = saving || status.busy, [finished, setFinished] = useState(false);
@@ -72,7 +73,7 @@ export function ProjectDetail({ data, people, canEdit, orders, cost, contractors
         </Card>
           <Card title="Team">{members.length === 0 ? <p className="mute">No members yet.</p> : <ul className="list">{members.map((m) => <li key={m.id} className="li"><Avatar name={m.name} /><span className="txt"><b>{m.name}</b><br /><span className="cap">{m.responsibility}</span></span></li>)}</ul>}</Card></div>
         <div className="stack">
-          <PaymentsCard p={p} today={today} stages={payments} receipts={receipts} canEdit={canEdit} run={run} />
+          <PaymentsCard p={p} today={today} stages={payments} receipts={receipts} canEdit={canEdit} run={run} billing={billing} />
           {cost && <CostCard c={cost} />}
         </div>
       </div>

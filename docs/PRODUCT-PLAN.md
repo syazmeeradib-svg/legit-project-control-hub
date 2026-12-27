@@ -11,14 +11,14 @@ Status words mean one thing here. **Built**: working and tested. **Partial**: pa
 
 | Module | Status | Works today | Missing against the specification |
 |---|---|---|---|
-| M01 Dashboard | **Built** (wave 1) | One row per project: sales, design, procurement, site and overall %, client payment, next milestone, health with its reason. Six filters, search, attention counts, next milestones, alerts, purchases waiting for you | "Over budget" alert, which needs wave 4 |
+| M01 Dashboard | **Built** (wave 1) | One row per project: sales, design, procurement, site and overall %, client payment, next milestone, health with its reason. Six filters, search, attention counts, next milestones, alerts, purchases waiting for you | "Over budget" alert |
 | M02 Projects | **Partial** | Registration, automatic ID, client, contract, team, programme, field-by-field history (who, old, new, when), documents | Client contacts as a list, client address, page tabs |
-| M03 Sales | **Built** (wave 4, first part) | Enquiries, a pipeline worked out from the records, client quotation with BOQ and revisions, Boss approval, the client's answer, budget from the accepted BOQ, client changes, reasons for lost jobs | Client invoices, which wait for the accountant |
+| M03 Sales | **Built** (wave 4) | Enquiries, a pipeline worked out from the records, client quotation with BOQ and revisions, Boss approval, the client's answer, budget from the accepted BOQ, client changes, reasons for lost jobs | – |
 | M04 Design | **Built** (waves 1 and 3) | Team cards with load, design stages with dates, by-stage, workload and timeline views, design items, drawing register with revisions, internal check and the client's answer | Client's own sign-in to comment, not planned |
 | M05 Procurement | **Built** (wave 2) | Material request, quotations side by side, recommendation, Finance review, Boss approval with cover by the coordinator, supplier's file on each quotation, purchase order, part and rejected deliveries, returns, late deliveries, budget check | Vendor confirmation as its own step |
 | M06 Site | **Built** (wave 3) | Contractor schedule with seven steps, readiness and handover checklists, defects with photos, handover record, client changes, site issues, WhatsApp message | Daily site report |
-| M07 Costs | **Partial** | Budget by trade, committed, expected cost, expected margin, reasons for going over | Actual cost, contingency, cost curve |
-| M08 Finance | **Partial** | Payment stages, receipts, void with reason, overdue | Client invoices, supplier bills, payments out |
+| M07 Costs | **Built** (wave 4) | Budget by trade, committed, actual, paid, still to pay, expected cost and margin, reasons for going over, money in and out by month | Contingency as its own line |
+| M08 Finance | **Built** (wave 4) | Payment plan, invoices by stage, share, amount or work done, SST on or off, retention, receipts, supplier bills checked against the order, Boss approval when they differ, payments out, voids with reasons | Sending e-Invoices to LHDN, supplier credit notes, bank files |
 | M09 Settings | **Partial** (wave 1) | My profile, 16 block pictures, team and access, account history, company profile, version | Configurable roles, own photo, password reset by email |
 
 ### Conflicts found, and how each is settled
@@ -127,7 +127,7 @@ erDiagram
 | 2, done | `purchase_requests`, `purchase_request_lines`, `supplier_quotes`, `supplier_quote_lines`, `purchase_decisions`, `approval_cover`, `supplier_returns`, three roles, the small-purchase limit | New tables. Orders made before the change keep working without a request. The previous version still reads the new database, but cannot issue an order there |
 | 3, done | `site_contractors`, `contractor_dates`, `site_checks`, `defects`, `handovers`, `file_parts`; new columns on `project_documents` and `design_revisions` | Everything is an addition. Existing site issues stay where they are; defects link to them |
 | 4, first part | `client_quotes`, `client_quote_lines`, `client_quote_costs`, `client_quote_decisions`; the project status `proposal`; new columns on `projects`, `project_budget_lines` and `project_milestones` | Enquiries become active or are closed, then the tables can go. The unused status value stays, which does no harm |
-| 4, second part | `supplier_bills`, `supplier_payments`, `client_invoices` | New tables |
+| 4, second part | `client_invoices`, `project_billing`, `supplier_bills`, `supplier_bill_lines`, `supplier_payments`; new columns on `company_profile`, `client_quotes` and `project_milestones` | Everything is an addition. The previous version still runs on the new database |
 | 5 | Editable `role_permissions`, login reset tokens | Current role set is the default |
 | 6 | `companies`, a company on every record | Rehearsed on a copy of live first |
 
@@ -135,7 +135,7 @@ erDiagram
 ```
 Actual            = supplier bills accepted
 Still committed   = order value - bills accepted against it (never below zero)
-Exposure          = actual + still committed
+Exposure          = actual + still committed (shown as "Committed" on screen)
 Expected cost     = the larger of budget and exposure; once buying is finished, exposure alone
 Gross profit      = contract + approved changes - tax - expected cost
 ```
@@ -173,7 +173,7 @@ Each wave ends with something usable, passes every test, and goes live only afte
 | **1. Command centre** (released) | One-row dashboard, design team and stages, company profile, profiles, new theme | Settled |
 | **2. Purchase approval** (released) | Material request, 2–3 quotations side by side, recommendation, finance review, boss approval, PO, returns | Stand-in for the Boss is settled: the Project Coordinator. Before real use: name the people who are Finance, Boss, coordinator and purchasing in Settings, Team |
 | **3. Site and files** (released) | Private storage, contractor schedule on the master timeline, readiness checklist, defects with photos, client changes, drawing register, handover | Still open: paid storage before many real photos. The defect liability date is typed per project |
-| **4. Sales and money** | Pipeline, client quotation and BOQ to budget, supplier bills, actual cost, client invoices, cost curve | Accountant's view on SST, retention and progress claims |
+| **4. Sales and money** | Pipeline, client quotation and BOQ to budget, supplier bills, actual cost, client invoices, cost curve | Settled: SST on or off with a typed rate, retention and the payment plan are settings, and a claim can be adjusted. The accountant confirms the values before real use |
 | **5. Access and reports** | Configurable roles, own photo, password reset by email, PDF and Excel reports | Own domain and email service |
 | **6. Several companies** | Company separation, white-label, subscription fields without billing | A second company that is ready to use it |
 
@@ -237,7 +237,8 @@ Rules the database enforces, whatever the role:
 | PO issued | Committed goes up by exactly the approved amount | 2, passes |
 | Site Supervisor receives part of the goods | Procurement % moves; the balance shows late after its date | 2, passes |
 | Defective goods returned and replaced | Accepted quantity is right; cost does not change | 2, passes |
-| Supplier bill accepted | Committed falls and actual rises by the same amount | 4 |
+| Supplier bill accepted | Actual rises by the bill; expected cost and margin do not move, because the order was already counted | 4, passes |
+| Progress claim with retention | The stages still add up to the contract, and the part held back has its own stage | 4, passes |
 | Dashboard | Every figure above agrees with its own module | All |
 
 **A wave is finished when** all tests pass, a rollback is written, the screens were checked on phone and laptop, and this document says what is still missing.

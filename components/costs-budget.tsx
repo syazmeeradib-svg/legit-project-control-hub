@@ -8,21 +8,24 @@ import { CostFigures, costWarnings } from "./costs-summary";
 import { OrderTable } from "./costs-orders";
 import { Badge, Card, Empty, Icon } from "./ui";
 import { ActionForm, Confirm, Dialog, Field, FormNote, safely, useAction, useToast } from "./ui/client";
+import type { CashMonth } from "@/lib/finance";
+import { CashChart } from "./cash-chart";
 import { Buttons } from "./work-form";
 
 type Change = { id: string; title: string };
-export function ProjectCosts({ cost: c, lines, orders, changes, today, canBuy, workspace }: { cost: ProjectCost; lines: BudgetLine[]; orders: PurchaseRow[]; changes: Change[]; today: string; canBuy: boolean; workspace: string }) {
+export function ProjectCosts({ cost: c, lines, orders, changes, cash, today, canBuy, workspace }: { cash: CashMonth[]; cost: ProjectCost; lines: BudgetLine[]; orders: PurchaseRow[]; changes: Change[]; today: string; canBuy: boolean; workspace: string }) {
   const [dlg, setDlg] = useState<null | "add" | "paste" | "lock" | "basis" | { edit: BudgetLine } | { drop: BudgetLine }>(null), close = () => setDlg(null);
   const [msg, setMsg] = useState<FormState>(null), [busy, start] = useTransition(), toast = useToast();
   const run = (f: () => Promise<FormState>) => start(async () => { const r = await safely(f); setMsg(r?.error ? r : null); if (r?.ok) toast(r.ok); });
   const edit = dlg && typeof dlg === "object" && "edit" in dlg ? dlg.edit : null, drop = dlg && typeof dlg === "object" && "drop" in dlg ? dlg.drop : null;
   const trades = [...new Set(lines.map((l) => l.trade))], notes = costWarnings(c);
   return <div className="stack">
-    <Card title="Margin" action={canBuy && <button className="btn sm" onClick={() => setDlg("basis")}>Quotation and SST</button>}>
+    <Card title="Margin" action={canBuy && <button className="btn sm" onClick={() => setDlg("basis")}>{c.sstSet ? "Quotation" : "Quotation and SST"}</button>}>
       <CostFigures c={c} />
       {c.quotationRef && <p className="cap" style={{ marginTop: ".35rem" }}>From quotation {c.quotationRef}{c.quotationDate && `, ${day(c.quotationDate)}`}.</p>}
       {notes.length > 0 && <ul className={`note ${c.overLines > 0 ? "t-critical" : "t-pending"}`} style={{ marginTop: ".9rem", display: "grid", gap: ".3rem" }}>{notes.map((n) => <li key={n}>{n}</li>)}</ul>}
     </Card>
+    <Card id="cash" title="Money in and out"><CashChart rows={cash} /></Card>
     <div aria-live="polite" className="live"><FormNote s={msg} /></div>
     <Card id="budget" title="Budget" action={canBuy && <div className="row wrap">{lines.length > 0 && !c.locked && <button className="btn sm" disabled={busy} onClick={() => setDlg("lock")}>Lock budget</button>}<button className="btn sm" onClick={() => setDlg("paste")}>Paste from Excel</button><button className="btn sm gold" onClick={() => setDlg("add")}><Icon n="plus" s={16} />Add line</button></div>}>
       {!lines.length ? <Empty icon="box" title="No budget yet"><p>Paste 10 to 30 lines from your costing sheet: what you plan to spend, by trade. Orders are then checked against it.</p></Empty> : <>
@@ -41,7 +44,7 @@ export function ProjectCosts({ cost: c, lines, orders, changes, today, canBuy, w
     </Card>
     <Dialog open={dlg === "add" || !!edit} onClose={close} title={edit ? "Edit budget line" : "Add budget line"}>{(dlg === "add" || edit) && <LineForm key={edit?.id ?? "add"} code={c.code} l={edit ?? undefined} locked={c.locked} changes={changes} workspace={workspace} onDone={close} onRemove={edit && !c.locked ? () => setDlg({ drop: edit }) : undefined} />}</Dialog>
     <Dialog open={dlg === "paste"} onClose={close} title="Paste from Excel">{dlg === "paste" && <PasteForm code={c.code} locked={c.locked} workspace={workspace} onDone={close} />}</Dialog>
-    <Dialog open={dlg === "basis"} onClose={close} title="Quotation and SST">{dlg === "basis" && <BasisForm c={c} workspace={workspace} onDone={close} />}</Dialog>
+    <Dialog open={dlg === "basis"} onClose={close} title={c.sstSet ? "Quotation" : "Quotation and SST"}>{dlg === "basis" && <BasisForm c={c} workspace={workspace} onDone={close} />}</Dialog>
     <Confirm open={dlg === "lock"} title="Lock this budget?" body="Today's amounts become the agreed budget for good. You can still change a line later, but each change needs a reason, and lines can no longer be removed." action="Lock budget" tone="pri" onClose={close} onYes={() => run(() => lockBudget(c.code))} />
     <Confirm open={!!drop} title={`Remove ${drop?.description}?`} body="A line that already has orders cannot be removed. The removal is recorded in the history." action="Remove line" onClose={close} onYes={() => drop && run(() => removeBudgetLine(c.code, drop.id))} />
   </div>;
@@ -75,9 +78,9 @@ function PasteForm({ code, locked, workspace, onDone }: { code: string; locked: 
     <Buttons onDone={onDone}>Add these lines</Buttons></ActionForm>;
 }
 function BasisForm({ c, workspace, onDone }: { c: ProjectCost; workspace: string; onDone: () => void }) {
-  const [s, act, busy] = useAction(saveCostBasis.bind(null, c.code), onDone), e = s?.fields ?? {}, [was] = useState([c.quotationRef ?? "", c.quotationDate ?? "", c.sst?.toFixed(2) ?? ""].join("|"));
+  const [s, act, busy] = useAction(saveCostBasis.bind(null, c.code), onDone), e = s?.fields ?? {}, [was] = useState([c.quotationRef ?? "", c.quotationDate ?? "", c.sstSet ? "" : c.sst?.toFixed(2) ?? ""].join("|"));
   return <ActionForm action={act} pending={busy} className="form"><FormNote s={s} /><Workspace name={workspace} /><input type="hidden" name="was" value={was} />
     <Field label="Quotation number" name="quotationRef" maxLength={80} defaultValue={c.quotationRef ?? ""} /><Field label="Quotation date" name="quotationDate" type="date" defaultValue={c.quotationDate ?? ""} error={e.quotationDate} />
-    <Field label="SST inside the contract value (RM)" name="sst" full inputMode="decimal" hint="This part is not your income. Enter 0 if there is none. Ask your accountant if you are not sure." defaultValue={c.sst?.toFixed(2) ?? ""} error={e.sst} />
+    {c.sstSet ? <p className="cap full">SST follows the invoice terms of this project: {rm(c.sst ?? 0)} of the contract.</p> : <Field label="SST inside the contract value (RM)" name="sst" full inputMode="decimal" hint="This part is not your income. Enter 0 if there is none. Ask your accountant if you are not sure." defaultValue={c.sst?.toFixed(2) ?? ""} error={e.sst} />}
     <Buttons onDone={onDone}>Save</Buttons></ActionForm>;
 }

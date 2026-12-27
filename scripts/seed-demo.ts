@@ -9,4 +9,5 @@ await sql.unsafe(readFileSync("db/demo-design.sql", "utf8"));
 await sql.unsafe(readFileSync("db/demo-approval.sql", "utf8"));
 await sql.unsafe(readFileSync("db/demo-site.sql", "utf8"));
 await sql.unsafe(readFileSync("db/demo-sales.sql", "utf8"));
+await sql.unsafe(readFileSync("db/demo-finance.sql", "utf8"));
 await sql.end();

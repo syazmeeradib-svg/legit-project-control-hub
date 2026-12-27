@@ -64,7 +64,7 @@ export async function reopenEnquiry(code: string): Promise<FormState> {
 type Line = { id: string; area: string; trade: string; description: string; qty: string | null; unit: string; rate: string | null; cost: string | null };
 /** Saves the draft and its BOQ in one go: the lines travel as one JSON list, so 200 of them are still one statement. */
 export async function saveClientQuote(code: string, quoteId: string | null, _: FormState, f: FormData): Promise<FormState> {
-  const fields: Record<string, string> = {}, until = text(f, "until"), discount = money(text(f, "discount") || "0"), sst = money(text(f, "sst") || "0"), terms = edit.text(f, "terms"), exclusions = edit.text(f, "exclusions"), note = edit.text(f, "note");
+  const fields: Record<string, string> = {}, until = text(f, "until"), discount = money(text(f, "discount") || "0"), rate = f.get("sstOn") === "on" ? text(f, "sstRate").replace(/%$/, "").trim() : "0", terms = edit.text(f, "terms"), exclusions = edit.text(f, "exclusions"), note = edit.text(f, "note");
   let raw: Record<string, unknown>[] = []; try { const v = JSON.parse(String(f.get("lines") ?? "[]")); if (Array.isArray(v)) raw = v.slice(0, MAX_LINES + 1); } catch { /* reported below as no lines */ }
   const s = (v: unknown, max: number) => String(v ?? "").replaceAll("\0", "").trim().slice(0, max), num = (v: unknown, digits: number) => { const n = money(s(v, 30)); return n !== null && n.split(".")[0].length <= digits ? n : null; };
   const lines = raw.map((x, i): Line => {
@@ -73,17 +73,18 @@ export async function saveClientQuote(code: string, quoteId: string | null, _: F
     return o;
   });
   if (until && !isDate(until)) fields.until = "Enter a valid date.";
-  if (discount === null) fields.discount = "Enter an amount."; if (sst === null) fields.sst = "Enter an amount.";
+  if (discount === null) fields.discount = "Enter an amount."; if (!/^\d{1,2}(\.\d{1,2})?$/.test(rate) || Number(rate) > 50 || (f.get("sstOn") === "on" && Number(rate) <= 0)) fields.sstRate = "Enter the rate your accountant gives you, for example 8.";
   for (const [k, v, max] of [["terms", terms, 2000], ["exclusions", exclusions, 2000], ["note", note, 1000]] as const) { const m = edit.tooLong(v, max); if (m) fields[k] = m; }
   if (!lines.length || lines.length > MAX_LINES) fields.lines = lines.length ? `One quotation can hold ${MAX_LINES} lines. Group the small ones.` : "Add at least one line.";
   if (lines.some((l) => !isUuid(l.id)) || new Set(lines.map((l) => l.id)).size !== lines.length) fields.lines = "The list could not be read. Load the page again.";
   if (Object.keys(fields).length) return { error: CHECK, fields };
-  const head = { valid_until: orNull(until), discount, sst, terms: orNull(terms), exclusions: orNull(exclusions), note: orNull(note) };
+  const head = { valid_until: orNull(until), discount, sst_rate: rate, terms: orNull(terms), exclusions: orNull(exclusions), note: orNull(note) };
   const write = async (sql: Tx, id: string, projectId: string, me: string) => {
     const list = sql.json(lines.map((l, i) => ({ ...l, sort: i })) as never), [{ cost }] = await sql`select app.can_cost_quotes() as cost`;
     await sql`delete from client_quote_lines where quote_id = ${id} and not id = any(${lines.map((l) => l.id)}::uuid[])`;
     await sql`insert into client_quote_lines (id, quote_id, project_id, sort, area, trade, description, qty, unit, rate) select x.id, ${id}, ${projectId}, x.sort, x.area, x.trade, x.description, x.qty, x.unit, x.rate from jsonb_to_recordset(${list}) x(id uuid, sort smallint, area text, trade text, description text, qty numeric, unit text, rate numeric)
       on conflict (id) do update set sort = excluded.sort, area = excluded.area, trade = excluded.trade, description = excluded.description, qty = excluded.qty, unit = excluded.unit, rate = excluded.rate where client_quote_lines.quote_id = excluded.quote_id`;
+    await sql`select app.tax_client_quote(${id})`;
     if (!cost) return; // the costs others typed stay as they are
     await sql`delete from client_quote_costs where quote_id = ${id} and line_id in (select x.id from jsonb_to_recordset(${list}) x(id uuid, cost text) where x.cost = '')`;
     await sql`insert into client_quote_costs (line_id, quote_id, project_id, unit_cost, updated_by) select x.id, ${id}, ${projectId}, x.cost::numeric, ${me} from jsonb_to_recordset(${list}) x(id uuid, cost text) where x.cost <> ''
@@ -147,7 +148,7 @@ export async function answerQuote(id: string, yes: boolean, _: FormState, f: For
     if (!yes) { await log(sql, q.projectId, me, "quote.declined", `recorded that the client declined ${q.no}`); return { ok: "Recorded. Revise the quotation, or close the enquiry." }; }
     const [p] = await sql`select contract_value::text as value, exists (select from project_milestones m where m.project_id = p.id and m.kind = 'programme') as programme from projects p where p.id = ${q.projectId}`;
     if (f.get("programme") && !p.programme) await edit.addProgramme(sql, q.projectId, target, me);
-    if (f.get("paymentPlan") && Number(p.value) >= 1) await edit.addPaymentPlan(sql, q.projectId, p.value, me, id);
+    if (f.get("paymentPlan") && Number(p.value) >= 1) await edit.addPaymentPlan(sql, q.projectId, p.value, id);
     await log(sql, q.projectId, me, "quote.accepted", `recorded that the client accepted ${q.no}`);
     return { ok: `${q.name} is confirmed.${n ? ` ${n} budget line${n > 1 ? "s" : ""} added.` : ""}` };
   });

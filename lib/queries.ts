@@ -55,8 +55,8 @@ const activity = (sql: Tx, demo: boolean, projectId: string | null, limit: numbe
   where p.is_demo = ${demo} and (${projectId}::uuid is null or p.id = ${projectId}) order by a.created_at desc, a.id desc limit ${limit}`;
 
 const payments = (sql: Tx, demo: boolean) => sql<PaymentRow[]>`
-  select m.id, m.title, p.project_code as "projectCode", p.name as "projectName", m.due_date as due, m.amount_due::float8 as amount, m.amount_received::float8 as received
-  from project_milestones m join projects p on p.id = m.project_id
+  select m.id, m.title, p.project_code as "projectCode", p.name as "projectName", m.due_date as due, m.amount_due::float8 as amount, m.amount_received::float8 as received, i.invoice_no as invoice, i.id as "invoiceId"
+  from project_milestones m join projects p on p.id = m.project_id left join client_invoices i on i.milestone_id = m.id and i.status = 'issued'
   where m.kind = 'payment' and p.is_demo = ${demo} and p.status <> 'cancelled' and m.reversed_at is null and m.amount_received < m.amount_due order by m.due_date nulls last`;
 
 export const getProjects = () => scoped((sql, demo) => projects(sql, demo));
@@ -83,6 +83,8 @@ export const getDashboard = () => scoped(async (sql, demo): Promise<DashboardDat
   const quotes = [...(await sql<{ id: string; code: string; name: string; status: string; until: string | null; mine: boolean }[]>`select q.id, p.project_code as code, p.name, q.status, q.valid_until as until, q.id in (select app.client_quote_inbox(${demo})) as mine from client_quotes q join projects p on p.id = q.project_id
     where q.is_demo = ${demo} and q.status in ('draft', 'approval', 'approved', 'sent') and p.status <> 'cancelled'`)].filter((q) => q.mine || (q.status === "sent" && q.until && q.until < today));
 
+  const bills = [...(await sql<{ id: string; no: string; supplier: string; projectName: string; mismatch: string }[]>`select b.id, b.bill_no as no, s.name as supplier, p.name as "projectName", b.mismatch from supplier_bills b join suppliers s on s.id = b.supplier_id join projects p on p.id = b.project_id where b.id in (select app.bill_inbox(${demo})) order by b.created_at`)];
+
   const steps = [...(await sql<{ id: string; trade: string; step: keyof typeof STEPS; due: string; code: string; name: string }[]>`select distinct on (c.id) c.id, c.trade, x.step, x.due_on as due, p.project_code as code, p.name from contractor_dates x join site_contractors c on c.id = x.contractor_id join projects p on p.id = x.project_id
     where p.is_demo = ${demo} and p.status = 'active' and x.in_scope and x.done_on is null and x.due_on < ${today} order by c.id, x.sort`)];
   const defects = [...(await sql<{ id: string; title: string; major: boolean; status: string; due: string | null; code: string; name: string }[]>`select d.id, d.title, d.major, d.status, d.due_on as due, p.project_code as code, p.name from defects d join projects p on p.id = d.project_id where p.is_demo = ${demo} and p.status <> 'cancelled' and d.status in ('open', 'fixed') order by d.major desc, d.due_on nulls last`)];
@@ -100,6 +102,7 @@ export const getDashboard = () => scoped(async (sql, demo): Promise<DashboardDat
     ...of("change_request").map((w): AlertRow => ({ key: `r${w.id}`, tone: late(w.due) ? "critical" : "pending", kind: `Client change, ${w.changeState}`, text: `${w.title}, ${w.projectName}`, href: `/projects/${w.projectCode}#work` })),
     ...of("permit").map((w): AlertRow => ({ key: `m${w.id}`, tone: late(w.due) ? "critical" : "pending", kind: "Permit", text: `${w.title}, ${w.projectName}`, href: `/projects/${w.projectCode}#work` })),
     ...waits.map((r): AlertRow => ({ key: `q${r.id}`, tone: late(r.needed) ? "critical" : "pending", kind: { open: "Quotations needed", review: "For your review", approval: "For your approval" }[r.status] ?? "Ready to order", text: `${r.title}, ${r.projectName}`, href: `/procurement/requests/${r.id}` })),
+    ...bills.map((b): AlertRow => ({ key: `b${b.id}`, tone: "pending", kind: "Bill to approve", text: `${b.no} from ${b.supplier}, ${b.projectName}. ${b.mismatch}`, href: "/bills" })),
     ...quotes.map((q): AlertRow => ({ key: `z${q.id}`, tone: q.mine ? "pending" : "critical", kind: q.mine ? { approval: "Quotation to approve", approved: "Quotation to send" }[q.status] ?? "Quotation sent back" : "Quotation expired", text: q.mine ? q.name : `${q.name}, no answer since ${day(q.until, false)}`, href: `/sales/${q.code}` })),
     ...lateOrders.map((o): AlertRow => ({ key: `o${o.id}`, tone: "critical", kind: "Delivery late", text: `${o.no} from ${o.supplier}, ${o.projectName}, expected ${day(o.expected, false)}`, href: `/procurement/${o.id}` })),
     ...of("procurement").filter((w) => late(w.due) && !ordered.has(w.id)).map((w): AlertRow => ({ key: `p${w.id}`, tone: "critical", kind: "Material late", text: `${w.title}, ${w.projectName}`, href: `/projects/${w.projectCode}#work` })),
@@ -152,7 +155,7 @@ export const getWorkPage = (category?: WorkCategory) => scoped(async (sql, demo)
   return { rows: await workRows(sql, demo, category), total };
 });
 
-export type Milestone = { id: string; kind: "programme" | "payment"; phase: Phase | null; title: string; weight: number; start: string | null; due: string | null; completedOn: string | null; verifiedBy: string | null; selfVerified: boolean; amount: number | null; received: number | null; tasks: number; tasksDone: number; baseline: string | null; changeId: string | null; version: string };
+export type Milestone = { id: string; kind: "programme" | "payment"; phase: Phase | null; title: string; weight: number; start: string | null; due: string | null; completedOn: string | null; verifiedBy: string | null; selfVerified: boolean; amount: number | null; received: number | null; tasks: number; tasksDone: number; baseline: string | null; changeId: string | null; retention: 1 | 2 | null; version: string };
 export type Receipt = { id: string; stageId: string; stage: string; amount: number; on: string; method: string; reference: string | null; by: string; voidedBy: string | null; voidReason: string | null };
 export type Move = { id: string; title: string; from: string | null; to: string; cause: Cause; note: string | null; by: string | null; at: string };
 export type AuditRow = { id: string; at: string; actor: string | null; record: string; action: string; changes: { field: string; from: string; to: string }[] };
@@ -176,7 +179,7 @@ export const getProject = (code: string) => scoped(async (sql, demo) => {
   const [{ today }] = await sql`select app.today() as today`;
   const milestones = [...(await sql<Milestone[]>`
     select m.id, m.kind, m.phase, m.title, m.weight, m.start_date as start, m.due_date as due, m.completed_on as "completedOn", v.full_name as "verifiedBy",
-      m.amount_due::float8 as amount, m.amount_received::float8 as received, m.baseline_due as baseline, m.change_id as "changeId", ${version(sql, "m")} as version,
+      m.amount_due::float8 as amount, m.amount_received::float8 as received, m.baseline_due as baseline, m.change_id as "changeId", m.retention, ${version(sql, "m")} as version,
       exists (select from project_tasks t where t.milestone_id = m.id and t.assignee_id = m.verified_by) as "selfVerified",
       (select count(*)::int from project_tasks t where t.milestone_id = m.id and t.status <> 'cancelled') as tasks,
       (select count(*)::int from project_tasks t where t.milestone_id = m.id and t.status = 'completed') as "tasksDone"

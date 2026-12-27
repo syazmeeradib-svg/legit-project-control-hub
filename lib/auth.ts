@@ -16,7 +16,7 @@ let dummy: Promise<string> | undefined;
 
 export type SessionUser = {
   id: string; name: string; email: string; role: string; roleName: string; jobTitle: string | null;
-  department: string | null; mustChange: boolean; canEdit: boolean; isAdmin: boolean; canSeeCost: boolean; canBuy: boolean; canLeadDesign: boolean; canDesign: boolean; canReview: boolean; canCheckDrawings: boolean; canPassDrawings: boolean; canApprove: boolean; canCover: boolean; canSell: boolean; canSeeQuotes: boolean; canApproveQuotes: boolean; acting: string | null; phone: string | null; pic: string | null;
+  department: string | null; mustChange: boolean; canEdit: boolean; isAdmin: boolean; canSeeCost: boolean; canBuy: boolean; canLeadDesign: boolean; canDesign: boolean; canReview: boolean; canBill: boolean; canCheckDrawings: boolean; canPassDrawings: boolean; canApprove: boolean; canCover: boolean; canSell: boolean; canSeeQuotes: boolean; canApproveQuotes: boolean; acting: string | null; phone: string | null; pic: string | null;
 };
 
 export async function signIn(email: string, password: string): Promise<{ error: string } | { ok: true }> {
@@ -53,6 +53,7 @@ const columns = (sql: ReturnType<typeof ownerSql>) => sql` e.id, e.full_name as 
       exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'design.manage') as "canLeadDesign",
       exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'design.contribute') as "canDesign",
       e.role_code <> 'viewer' and (coalesce(d.name = 'Accounts', false) or exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'purchase.review')) as "canReview",
+      e.role_code <> 'viewer' and (coalesce(d.name = 'Accounts', false) or exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'finance.manage')) as "canBill",
       exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'design.review') as "canCheckDrawings",
       exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'design.approve') as "canPassDrawings",
       exists (select from public.role_permissions p where p.role_code = e.role_code and p.permission_code = 'purchase.approve') as "canApprove",

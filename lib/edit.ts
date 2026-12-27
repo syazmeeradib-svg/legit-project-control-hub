@@ -85,14 +85,9 @@ export function clientProblems(f: FormData, fields: Record<string, string>) {
   else if (id === "new") for (const [k, max] of [["clientName", 160], ["clientPhone", SHORT]] as const) { const m = tooLong(text(f, k), max); if (m) fields[k] = m; }
 }
 const PROGRAMME: [string, number][] = [["Design approval", 25], ["Procurement", 15], ["Site works", 30], ["Installation", 20], ["Handover", 10]];
-const PAYMENTS: [string, number][] = [["40% deposit", 40], ["30% before installation", 30], ["25% substantial completion", 25], ["5% final balance", 5]];
 export async function addProgramme(sql: Tx, projectId: string, target: string, me: string) {
   for (const [i, [title, weight]] of PROGRAMME.entries())
     await sql`insert into project_milestones (project_id, title, sort, weight, due_date, created_by) values (${projectId}, ${title}, ${i}, ${weight}, ${i === PROGRAMME.length - 1 ? target : null}, ${me})`;
 }
-/** The last stage takes the remainder so the four always add up to the contract value. */
-export async function addPaymentPlan(sql: Tx, projectId: string, value: string, me: string, quoteId: string | null = null) {
-  for (const [i, [title, pct]] of PAYMENTS.entries())
-    await sql`insert into project_milestones (project_id, kind, title, sort, amount_due, amount_received, created_by, quote_id)
-      values (${projectId}, 'payment', ${title}, ${i}, round(${value}::numeric * ${pct} / 100, 2) ${i < 3 ? sql`` : sql`+ ${value}::numeric - (select sum(round(${value}::numeric * x / 100, 2)) from unnest(array[40, 30, 25, 5]) x)`}, 0, ${me}, ${quoteId})`;
-}
+/** Stages from the plan in Settings, or from the one given. The database gives the last stage what rounding leaves. */
+export const addPaymentPlan = (sql: Tx, projectId: string, value: string, quoteId: string | null = null) => sql`select app.add_payment_plan(${projectId}, ${value}::numeric, null, ${quoteId})`;
