@@ -129,7 +129,7 @@ erDiagram
 | 3, done | `site_contractors`, `contractor_dates`, `site_checks`, `defects`, `handovers`, `file_parts`; new columns on `project_documents` and `design_revisions` | Everything is an addition. Existing site issues stay where they are; defects link to them |
 | 4, first part | `client_quotes`, `client_quote_lines`, `client_quote_costs`, `client_quote_decisions`; the project status `proposal`; new columns on `projects`, `project_budget_lines` and `project_milestones` | Enquiries become active or are closed, then the tables can go. The unused status value stays, which does no harm |
 | 4, second part | `client_invoices`, `project_billing`, `supplier_bills`, `supplier_bill_lines`, `supplier_payments`; new columns on `company_profile`, `client_quotes` and `project_milestones` | Everything is an addition. The previous version still runs on the new database |
-| 5, built | `permissions`, `employee_photos`; new columns on `roles`; two new rights; functions to save and remove a role | The current roles are the default. The previous version still runs on the new database |
+| 5, done | `permissions`, `employee_photos`; new columns on `roles`; two new rights; functions to save and remove a role | The current roles are the default. The previous version still runs on the new database |
 | 6 | `companies`, a company on every record | Rehearsed on a copy of live first |
 
 **No double counting.** One rule, enforced per order line:
