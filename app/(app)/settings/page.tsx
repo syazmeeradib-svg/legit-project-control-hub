@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { CompanyForm, PasswordForm, ProfileForm, Team } from "@/components/settings";
 import { BillingSettings } from "@/components/settings-billing";
+import { Roles } from "@/components/settings-roles";
 import { Approvals } from "@/components/settings-approvals";
 import { Card, PageHead } from "@/components/ui";
 import { switchWorkspace } from "@/lib/actions";
@@ -8,13 +9,15 @@ import { when } from "@/lib/domain";
 import { isDemoWorkspace, requireUser } from "@/lib/auth";
 import { getBilling } from "@/lib/finance-queries";
 import { getApprovalSettings } from "@/lib/purchase-queries";
+import { getRoles } from "@/lib/role-queries";
 import { getAccountHistory, getCompany, getTeam } from "@/lib/queries";
 import pkg from "@/package.json";
 export const metadata = { title: "Settings" };
-const TABS = [["", "My profile", false], ["team", "Team and access", true], ["history", "Account history", true], ["approvals", "Purchase approval", false], ["billing", "SST and invoices", false], ["company", "Company", true], ["about", "About", false]] as const;
+const TABS = [["", "My profile", false], ["team", "Team and access", true], ["roles", "Roles", true], ["history", "Account history", true], ["approvals", "Purchase approval", false], ["billing", "SST and invoices", false], ["company", "Company", true], ["about", "About", false]] as const;
 export default async function Settings({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const user = await requireUser(), demo = await isDemoWorkspace(), { tab: asked } = await searchParams, open = TABS.filter(([k, , admin]) => (k === "approvals" || k === "billing" ? user.canSeeCost : !admin || user.isAdmin)), tab = open.find(([k]) => k === asked)?.[0] ?? "";
   const body = tab === "team" ? <Card title="Team accounts"><Team {...await getTeam()} me={user.id} /></Card>
+    : tab === "roles" ? <Roles {...await getRoles()} canSet={user.canSetRoles} demo={demo} />
     : tab === "history" ? <Card title="Account history"><ul className="list">{(await getAccountHistory()).map((h) => <li key={h.id} className="li"><span className="txt"><b>{h.person}</b>: {h.what}<br /><span className="cap">by {h.actor}</span></span><span className="cap num">{when(h.at)}</span></li>)}</ul></Card>
     : tab === "approvals" ? <Approvals {...await getApprovalSettings()} me={user.id} boss={user.canApprove} demo={demo} />
     : tab === "billing" ? <BillingSettings b={await getBilling()} demo={demo} canBill={user.canBill} />

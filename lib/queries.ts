@@ -45,7 +45,7 @@ const workFrom = (sql: Tx) => sql`
   from project_tasks t join projects p on p.id = t.project_id
   left join employees e on e.id = t.assignee_id left join project_milestones m on m.id = t.milestone_id`;
 
-const projects = (sql: Tx, demo: boolean) => sql<ProjectRow[]>`
+export const projects = (sql: Tx, demo: boolean) => sql<ProjectRow[]>`
   select ${projectColumns(sql)} ${projectFrom(sql, demo)} where o.is_demo = ${demo}
   order by (o.status = 'active') desc, o.delay_days desc, o.target_date nulls last`;
 
@@ -235,11 +235,17 @@ export const getExport = (what: string) => scoped(async (sql, demo): Promise<Rec
   }
 });
 
-export const getAccountHistory = () => scoped(async (sql) => (await sql`
-  select a.id::text, to_char(a.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at, coalesce(e.full_name, 'Server script') as actor, coalesce(s.full_name, 'an account') as person, a.record_type as type, a.action, a.new_values as v
-  from audit_log a left join employees e on e.id = a.actor_id left join employees s on s.id::text = a.record_id where a.record_type in ('employees','password') and not coalesce(s.is_demo, false) order by a.id desc limit 30`)
-  .map((r) => ({ id: r.id as string, at: r.at as string, actor: r.actor as string, person: r.person as string,
-    what: r.type === "password" ? r.v.password as string : r.action === "insert" ? "account created" : "is_active" in r.v ? (r.v.is_active ? "reactivated" : "deactivated") : `changed ${Object.keys(r.v).join(", ").replaceAll("_", " ")}` })));
+type RoleState = { name: string; may: string[] } | null;
+const roleChange = (action: string, o: RoleState, v: RoleState, labels: Map<string, string>) => {
+  if (action !== "update" || !o || !v) return action === "insert" ? "added" : "removed";
+  const say = (xs: string[]) => xs.map((c) => (labels.get(c) ?? c).toLowerCase()).join(", "), on = v.may.filter((c) => !o.may.includes(c)), off = o.may.filter((c) => !v.may.includes(c));
+  return [o.name !== v.name && `renamed to ${v.name}`, on.length && `may now ${say(on)}`, off.length && `may no longer ${say(off)}`].filter(Boolean).join("; ");
+};
+export const getAccountHistory = () => scoped(async (sql) => { const labels = new Map((await sql`select code, label from permissions`).map((p) => [p.code as string, p.label as string])); return (await sql`
+  select a.id::text, to_char(a.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at, coalesce(e.full_name, 'Server script') as actor, coalesce(s.full_name, 'an account') as person, a.record_type as type, a.action, a.old_values as o, a.new_values as v
+  from audit_log a left join employees e on e.id = a.actor_id left join employees s on s.id::text = a.record_id where a.record_type in ('employees','password','roles') and not coalesce(s.is_demo, false) order by a.id desc limit 30`)
+  .map((r) => ({ id: r.id as string, at: r.at as string, actor: r.actor as string, person: r.type === "roles" ? `Role ${(r.o ?? r.v).name}` : r.person as string,
+    what: r.type === "roles" ? roleChange(r.action, r.o, r.v, labels) : r.type === "password" ? r.v.password as string : r.action === "insert" ? "account created" : "is_active" in r.v ? (r.v.is_active ? "reactivated" : "deactivated") : `changed ${Object.keys(r.v).join(", ").replaceAll("_", " ")}` })); });
 
 export const getTeam = () => scoped(async (sql) => ({
   people: [...(await sql<{ id: string; name: string; email: string; role: string; roleName: string; active: boolean; pic: string | null; title: string | null; department: string | null; capacity: number; version: string }[]>`

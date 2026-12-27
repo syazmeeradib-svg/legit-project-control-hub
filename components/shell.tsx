@@ -18,7 +18,7 @@ export const NAV: [href: string, label: string, icon: IconName][] = [
 ];
 const NAMES: Record<string, string> = { ...Object.fromEntries(NAV.map(([h, l]) => [h.slice(1), l])), new: "New project", edit: "Edit", work: "Work items", quotation: "Quotation", suppliers: "Suppliers", "design-system": "Design system" };
 /** Orders have no short code in their address, so the breadcrumb says what the page is. */
-const crumb = (parts: string[], i: number) => parts[0] === "procurement" && i > 0 ? { new: "New request", edit: "Edit", suppliers: "Suppliers", requests: "Requests" }[parts[i]] ?? (parts[1] === "requests" ? "Request" : "Order") : parts[0] === "invoices" ? i === 0 ? "Invoices" : "Invoice" : parts[0] === "sales" && parts[i] === "new" ? "New enquiry" : parts[0] === "projects" && parts[i] === "site" ? "Site" : NAMES[parts[i]] ?? decodeURIComponent(parts[i]);
+const crumb = (parts: string[], i: number) => parts[0] === "procurement" && i > 0 ? { new: "New request", edit: "Edit", suppliers: "Suppliers", requests: "Requests" }[parts[i]] ?? (parts[1] === "requests" ? "Request" : "Order") : parts[0] === "invoices" ? i === 0 ? "Invoices" : "Invoice" : parts[0] === "sales" && parts[i] === "new" ? "New enquiry" : parts[0] === "reports" && i > 0 ? parts[i] === "management" ? "Management report" : "Project report" : parts[0] === "projects" && parts[i] === "site" ? "Site" : NAMES[parts[i]] ?? decodeURIComponent(parts[i]);
 
 function useDismiss(open: boolean, close: () => void) {
   const ref = useRef<HTMLDivElement>(null);

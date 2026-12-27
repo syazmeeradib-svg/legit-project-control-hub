@@ -19,7 +19,8 @@ Status words mean one thing here. **Built**: working and tested. **Partial**: pa
 | M06 Site | **Built** (wave 3) | Contractor schedule with seven steps, readiness and handover checklists, defects with photos, handover record, client changes, site issues, WhatsApp message | Daily site report |
 | M07 Costs | **Built** (wave 4) | Budget by trade, committed, actual, paid, still to pay, expected cost and margin, reasons for going over, money in and out by month | Contingency as its own line |
 | M08 Finance | **Built** (wave 4) | Payment plan, invoices by stage, share, amount or work done, SST on or off, retention, receipts, supplier bills checked against the order, Boss approval when they differ, payments out, voids with reasons | Sending e-Invoices to LHDN, supplier credit notes, bank files |
-| M09 Settings | **Partial** (wave 1) | My profile, 16 block pictures, team and access, account history, company profile, version | Configurable roles, own photo, password reset by email |
+| M09 Settings | **Built** (wave 5) | My profile, block pictures or own photo, team and access, configurable roles, who can do what, account history, company profile, version | Password reset by email |
+| Reports | **Built** (wave 5) | Management report by month, project report for the team or the client, both on A4 paper; every list as Excel or CSV, or all in one Excel file | Daily site report |
 
 ### Conflicts found, and how each is settled
 
@@ -128,7 +129,7 @@ erDiagram
 | 3, done | `site_contractors`, `contractor_dates`, `site_checks`, `defects`, `handovers`, `file_parts`; new columns on `project_documents` and `design_revisions` | Everything is an addition. Existing site issues stay where they are; defects link to them |
 | 4, first part | `client_quotes`, `client_quote_lines`, `client_quote_costs`, `client_quote_decisions`; the project status `proposal`; new columns on `projects`, `project_budget_lines` and `project_milestones` | Enquiries become active or are closed, then the tables can go. The unused status value stays, which does no harm |
 | 4, second part | `client_invoices`, `project_billing`, `supplier_bills`, `supplier_bill_lines`, `supplier_payments`; new columns on `company_profile`, `client_quotes` and `project_milestones` | Everything is an addition. The previous version still runs on the new database |
-| 5 | Editable `role_permissions`, login reset tokens | Current role set is the default |
+| 5, built | `permissions`, `employee_photos`; new columns on `roles`; two new rights; functions to save and remove a role | The current roles are the default. The previous version still runs on the new database |
 | 6 | `companies`, a company on every record | Rehearsed on a copy of live first |
 
 **No double counting.** One rule, enforced per order line:
@@ -174,7 +175,7 @@ Each wave ends with something usable, passes every test, and goes live only afte
 | **2. Purchase approval** (released) | Material request, 2–3 quotations side by side, recommendation, finance review, boss approval, PO, returns | Stand-in for the Boss is settled: the Project Coordinator. Before real use: name the people who are Finance, Boss, coordinator and purchasing in Settings, Team |
 | **3. Site and files** (released) | Private storage, contractor schedule on the master timeline, readiness checklist, defects with photos, client changes, drawing register, handover | Still open: paid storage before many real photos. The defect liability date is typed per project |
 | **4. Sales and money** | Pipeline, client quotation and BOQ to budget, supplier bills, actual cost, client invoices, cost curve | Settled: SST on or off with a typed rate, retention and the payment plan are settings, and a claim can be adjusted. The accountant confirms the values before real use |
-| **5. Access and reports** | Configurable roles, own photo, password reset by email, PDF and Excel reports | Own domain and email service |
+| **5. Access and reports** | Configurable roles, own photo, PDF and Excel reports. Password reset by email follows when there is a domain | Own domain and email service, for the reset only |
 | **6. Several companies** | Company separation, white-label, subscription fields without billing | A second company that is ready to use it |
 
 **Recommendation**: run two or three real projects on waves 1 and 2 before starting wave 4. Stage names, weights and approval steps are cheap to change now and costly later.
@@ -218,8 +219,8 @@ Rules the database enforces, whatever the role:
 
 | Level | Checks | Now |
 |---|---|---|
-| Database rules | Permissions, amounts to the sen, approvals, sign-off, demo separation, run as each role | 77 tests |
-| Browser | Real tasks from sign-in to history, including lost connection, double click and an old tab | 131 checks |
+| Database rules | Permissions, amounts to the sen, approvals, sign-off, demo separation, run as each role | 126 tests |
+| Browser | Real tasks from sign-in to history, including lost connection, double click and an old tab | 189 checks |
 | Hosting | The same browser checks on Cloudflare's own runtime | Every release |
 | Upgrade | New migration on a filled older database; every total compared before and after | Every migration |
 | Layout | Phone, tablet, laptop, TV: no sideways overflow, 44 px controls | Every release |

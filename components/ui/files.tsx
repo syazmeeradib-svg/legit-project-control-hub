@@ -11,6 +11,10 @@ const PART = 524288, MAX = 10 * 1048576, PHOTO = /\.(jpe?g|png|webp|heic|heif)$/
 export type Target = { code: string; folder: Folder; defect?: string; phase?: "before" | "after"; task?: string; quote?: string };
 const isPhoto = (f: File) => f.type.startsWith("image/") && !/dwg/.test(f.type) || PHOTO.test(f.name);
 
+/** A square from the middle, small enough to sit in the database with the person. */
+export async function squarePhoto(f: File): Promise<Blob | null> {
+  try { const src = await createImageBitmap(f), s = Math.min(src.width, src.height), mid = await createImageBitmap(src, (src.width - s) / 2, (src.height - s) / 2, s, s), out = await draw(mid, 256, .82); src.close(); mid.close(); return out; } catch { return null; }
+}
 async function draw(src: ImageBitmap, side: number, quality: number) {
   const k = Math.min(1, side / Math.max(src.width, src.height)), c = document.createElement("canvas"); c.width = Math.max(1, Math.round(src.width * k)); c.height = Math.max(1, Math.round(src.height * k));
   const g = c.getContext("2d")!; g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(src, 0, 0, c.width, c.height);

@@ -421,7 +421,7 @@ export async function saveProfile(_: FormState, f: FormData): Promise<FormState>
   const name = text(f, "name"), phone = text(f, "phone"), pic = text(f, "pic"), fields: Record<string, string> = {};
   if (name.length < 2 || name.length > 120) fields.name = "Enter your name, up to 120 characters.";
   if (phone && !/^[+\d][\d\s-]{6,24}$/.test(phone)) fields.phone = "Enter a phone number such as 012-345 6789.";
-  if (pic && !/^b(0[1-9]|1[0-6])$/.test(pic)) return { error: "Choose a picture from the list." };
+  if (pic && !/^(b(0[1-9]|1[0-6])|photo:[0-9a-f-]{36})$/.test(pic)) return { error: "Choose a picture from the list." };
   if (Object.keys(fields).length) return { fields };
   try { const user = await auth.requireUser(); await asUser(user.id, (sql) => sql`select app.save_my_profile(${name}, ${orNull(phone)}, ${orNull(pic)})`); } catch (e) { return explain(e); }
   revalidatePath("/", "layout");

@@ -7,6 +7,7 @@ import "../styles/costs.css";
 import "../styles/site.css";
 import "../styles/command.css";
 import "../styles/sales.css";
+import "../styles/reports.css";
 import { ServiceWorker } from "@/components/service-worker";
 
 export const metadata: Metadata = {

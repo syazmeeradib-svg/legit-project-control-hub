@@ -25,9 +25,10 @@ const Hair = ({ l }: { l: Look }) => {
     default: return null;
   }
 };
-/** A person's picture: the block they chose, or their initials. */
+/** A person's picture: their own photo, the block they chose, or their initials. */
 export function Person({ name, pic, size = 40, alt = false }: { name: string | null; pic?: string | null; size?: number; alt?: boolean }) {
   const l = pic ? LOOKS[pic] : undefined, label = name ?? "Unassigned";
+  if (pic?.startsWith("photo:")) return <img className="person" src={`/api/people/${pic.slice(6)}`} width={size} height={size} alt={alt ? label : ""} loading="lazy" />;
   if (!l) return <span className="avatar s" style={{ width: size, height: size, fontSize: size * .36 }} title={label} aria-hidden={!alt} role={alt ? "img" : undefined} aria-label={alt ? label : undefined}>{name ? initials(name) : "–"}</span>;
   return <svg className="person" width={size} height={size} viewBox="0 0 48 48" role={alt ? "img" : undefined} aria-label={alt ? label : undefined} aria-hidden={alt ? undefined : true}>
     <rect width="48" height="48" rx="14" fill="var(--gold-soft)" />

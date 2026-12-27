@@ -121,3 +121,14 @@ Order -> supplier bill -> accepted, or waits for the Boss when it is above the o
 - **A bill is charged line by line to its order**, so actual cost lands on the right budget line. The same number from the same supplier is refused. The person who recorded a bill cannot approve it.
 - **Recording a payment does not move money.** It records what was already paid, and can be voided with a reason.
 - **Who**: Finance, management and the Accounts department issue invoices and record bills. Supplier bills are visible only to people who may see costs; client invoices to everyone who may see the project.
+
+## Roles, photos and reports, added by 0017
+- **A role is a list of rights.** The list of rights belongs to the program (`permissions`); which role has them is data (`role_permissions`). A right that needs another one brings it along.
+- **Only a real Boss changes roles**, never an admin and never a demo person. Live and demo people share the roles, so they are read-only while demo data is open.
+- **Fixed on purpose**: the Boss role keeps every right, the viewer only looks, final approval of purchases and bills stays with the Boss (use cover when they are away), and the Admin role can never get money rights.
+- **Roles are not the only source of money rights.** The Accounts and Admin & Purchasing departments bring some too, so Settings, Roles shows who can really do each thing.
+- **Every change of a role is in the account history**, with what was added and taken away.
+- **Own photo**: cut to a 256 pixel square JPEG in the browser, at most 60 KB, kept in the database, shown only to signed-in people, deleted when it is no longer used.
+- **Reports hold no figures of their own.** They read the same records as the screens. Money in the management report is for the month; project status is always as of today, and the page says so.
+- **The client copy of a project report** leaves out payments, delay causes, contractors, defects and earlier dates before the page is made, so they are not in the page source either. A message to the client is printed and not saved.
+- **PDF comes from the browser's own print window.** Excel files are written by `lib/xlsx.ts`, without a library, and hold only what the person may see.

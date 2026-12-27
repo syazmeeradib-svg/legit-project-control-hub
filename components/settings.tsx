@@ -2,8 +2,10 @@
 import { useState, useTransition } from "react";
 import { addPerson, resetPassword, saveCompany, saveProfile, setPersonActive, updatePassword, updatePerson, type FormState } from "@/lib/actions";
 import type { Company } from "@/lib/domain";
-import { Badge } from "./ui";
-import { ActionForm, Confirm, Dialog, Field, FormNote, Submit, safely, useAction } from "./ui/client";
+import { Badge, Icon } from "./ui";
+import { ActionForm, Confirm, Dialog, Field, FormNote, Submit, safely, useAction, useReport } from "./ui/client";
+import { savePhoto } from "@/lib/role-actions";
+import { squarePhoto } from "./ui/files";
 import { LOOKS, Person as Face } from "./ui/person";
 
 export function PasswordForm() {
@@ -12,10 +14,12 @@ export function PasswordForm() {
     <Field label="Current password" name="current" type="password" autoComplete="current-password" error={e.current} /><Field label="New password" name="next" type="password" autoComplete="new-password" hint="At least 10 characters" error={e.next} /><Field label="Repeat new password" name="confirm" type="password" autoComplete="new-password" error={e.confirm} /><div><Submit>Change password</Submit></div></ActionForm>;
 }
 export function ProfileForm({ me }: { me: { name: string; phone: string | null; pic: string | null } }) {
-  const [s, act, busy] = useAction(saveProfile), e = s?.fields ?? {}, [pic, setPic] = useState(me.pic ?? "");
+  const [s, act, busy] = useAction(saveProfile), e = s?.fields ?? {}, [pic, setPic] = useState(me.pic ?? ""), [sending, send] = useTransition(), report = useReport(), own = me.pic?.startsWith("photo:") ? me.pic : null;
+  const add = (f: File | undefined) => f && send(async () => { const b = await squarePhoto(f); if (!b) return report({ error: "This file could not be read as a photo. Take it again, or save it as JPG." }); const d = new FormData(); d.set("photo", b, "me.jpg"); const r = await safely(() => savePhoto(d)); if (r && "pic" in r && typeof r.pic === "string") setPic(r.pic); report(r, "Photo saved."); });
   return <ActionForm action={act} pending={busy} className="form"><FormNote s={s} />{s?.ok && <p className="note t-done full" role="status">{s.ok}</p>}
     <Field label="Display name" name="name" defaultValue={me.name} maxLength={120} error={e.name} /><Field label="Phone" name="phone" type="tel" defaultValue={me.phone ?? ""} hint="Optional" error={e.phone} />
-    <fieldset className="pics full"><legend>Profile picture</legend>{["", ...Object.keys(LOOKS)].map((k, i) => <label key={k}><input type="radio" name="pic" value={k} checked={pic === k} onChange={() => setPic(k)} className="sr" aria-label={k ? `Block person ${i}` : "My initials"} /><Face name={me.name} pic={k || null} size={52} /></label>)}</fieldset>
+    <fieldset className="pics full"><legend>Profile picture</legend>{["", ...(own ? [own] : []), ...Object.keys(LOOKS)].map((k) => <label key={k}><input type="radio" name="pic" value={k} checked={pic === k} onChange={() => setPic(k)} className="sr" aria-label={k === own ? "My photo" : k ? `Block person ${Number(k.slice(1))}` : "My initials"} /><Face name={me.name} pic={k || null} size={52} /></label>)}</fieldset>
+    <div className="full"><label className="btn sm" style={sending ? { opacity: .6, pointerEvents: "none" } : undefined}><Icon n="camera" s={16} />{sending ? "Saving photo" : own ? "Change my photo" : "Use my own photo"}<input type="file" accept="image/*" className="sr" disabled={sending} onChange={(x) => { const f = x.target.files?.[0]; x.target.value = ""; add(f); }} /></label></div>
     <div className="full"><Submit>Save profile</Submit></div></ActionForm>;
 }
 export function CompanyForm({ c }: { c: Company }) {

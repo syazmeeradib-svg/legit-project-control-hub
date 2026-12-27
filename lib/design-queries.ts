@@ -18,7 +18,7 @@ export const getDesignBoard = () => scoped(async (sql, demo) => {
   const designs = [...(await rows(sql, demo, null))];
   // Anyone who holds a design role, plus anyone already leading one.
   const team = [...(await sql<Designer[]>`select e.id, e.full_name as name, e.job_title as title, e.avatar as pic, e.design_capacity as capacity from employees e where e.is_active and e.is_demo = ${demo}
-    and (e.role_code in ('designer', 'design_lead') or exists (select from design_projects d where d.lead_designer_id = e.id)) order by e.full_name`)];
+    and (exists (select from role_permissions r where r.role_code = e.role_code and r.permission_code = 'design.contribute') or exists (select from design_projects d where d.lead_designer_id = e.id)) order by e.full_name`)];
   // Running projects whose design has not been set up yet.
   const waiting = [...(await sql<{ code: string; name: string; clientName: string }[]>`select p.project_code as code, p.name, c.name as "clientName" from projects p join clients c on c.id = p.client_id
     where p.is_demo = ${demo} and p.status in ('active', 'proposal') and not exists (select from design_projects d where d.project_id = p.id) order by p.project_code`)];
@@ -37,7 +37,8 @@ export const getDesign = (code: string) => scoped(async (sql, demo) => {
   const [v] = design ? await sql`select ${version(sql, "d")} as version from design_projects d where d.id = ${design.id}` : [];
   const team = [...(await sql<{ id: string; name: string; jobs: number; capacity: number }[]>`select e.id, e.full_name as name, e.design_capacity as capacity,
     (select count(*)::int from design_projects d join projects p on p.id = d.project_id where d.lead_designer_id = e.id and p.status in ('active', 'proposal') and d.status in ('not_started', 'in_progress')) as jobs
-    from employees e where e.is_active and e.is_demo = ${demo} and e.role_code in ('designer', 'design_lead', 'project_manager', 'management', 'admin') order by e.role_code not in ('designer', 'design_lead'), e.full_name`)];
+    from employees e where e.is_active and e.is_demo = ${demo} and exists (select from role_permissions r where r.role_code = e.role_code and r.permission_code in ('design.contribute', 'design.review'))
+    order by not exists (select from role_permissions r where r.role_code = e.role_code and r.permission_code = 'design.contribute'), e.full_name`)];
   return { project, design: design ?? null, stages, team, today: today as string, version: (v?.version as string) ?? undefined };
 });
 
